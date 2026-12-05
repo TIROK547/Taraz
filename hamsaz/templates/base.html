@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title or 'بررسی پیشنهاد مناقصه' }} | تراز</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='review.css') }}">
+  <script defer src="{{ url_for('static', filename='review.js') }}"></script>
+</head>
+<body>
+<header class="mast"><div class="wrap bar">
+  <div class="identity"><a class="brand" href="{{ url_for('index') }}">تراز</a>
+    <small>ساختهٔ تیم <bdi lang="en">tirok</bdi></small></div>
+  <span class="division">بررسی اسناد مناقصه</span>
+  <nav aria-label="منوی اصلی"><a href="{{ url_for('index') }}">بررسی جدید</a> <a href="{{ url_for('index') }}#archive">گزارش‌های اخیر</a>
+    <a href="{{ url_for('about') }}"{% if request.endpoint == 'about' %} aria-current="page"{% endif %}>درباره و راهنما</a></nav>
+</div></header>
+<main class="wrap">
+{% block content %}{% endblock %}
+</main>
+</body></html>

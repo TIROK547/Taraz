@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>نقشهٔ راه ساخت نسخهٔ آزمایشی هم‌ساز</title>
+<style>
+:root {
+  color-scheme: dark;
+  --canvas: #101517;
+  --paper: #192124;
+  --card: #1e292b;
+  --text: #e6e9e7;
+  --muted: #acccc3;
+  --accent: #90e3cb;
+  --line: #577672;
+  --gap: 28px;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--text); font: 16px/1.85 Tahoma, sans-serif; }
+main { max-width: 1080px; margin: 32px auto; padding: clamp(18px, 5vw, 55px); background: var(--paper); border-top: 5px solid var(--accent); }
+a { color: var(--accent); text-underline-offset: .22em; }
+a:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+h1 { margin: .25em 0; font-size: clamp(26px, 4vw, 37px); line-height: 1.5; }
+h2 { margin: 0; color: var(--accent); font-size: 1.25rem; }
+h3 { margin: 0; font-size: 1rem; line-height: 1.6; }
+p { margin: .35em 0 0; }
+header { border-bottom: 1px solid var(--line); padding-bottom: 22px; }
+header p { max-width: 68ch; }
+nav { margin-bottom: 12px; }
+section { margin-block-start: 34px; }
+.section-note { color: var(--muted); margin-block-end: 16px; }
+.node, .checkpoint { border: 1px solid var(--line); background: var(--card); padding: 12px 14px; }
+.node p, .checkpoint p { color: var(--muted); font-size: .925rem; }
+.node h3 span { color: var(--accent); margin-inline-end: .38em; white-space: nowrap; }
+.single, .checkpoint { max-width: 510px; margin-inline: auto; }
+.checkpoint { border-color: var(--accent); background: #253735; }
+.checkpoint h3 { color: var(--accent); }
+.flow { max-width: 90ch; margin-inline: auto; }
+.arrow {
+  position: relative; display: block; width: 1px; height: var(--gap);
+  margin-inline: auto; background: var(--line);
+}
+.arrow::after, .lanes > .node::after {
+  content: ""; position: absolute; width: 7px; height: 7px;
+  left: 50%; inset-block-end: 2px; translate: -50% 0;
+  border-right: 1px solid var(--accent); border-bottom: 1px solid var(--accent);
+  rotate: 45deg;
+}
+.lanes {
+  --columns: 4;
+  --column-gap: 14px;
+  position: relative; display: grid; gap: var(--column-gap);
+  grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
+  padding: 14px 0; margin: 0; list-style: none;
+}
+.lanes.three { --columns: 3; }
+.lanes.two { --columns: 2; }
+.lanes::before, .lanes::after {
+  content: ""; position: absolute;
+  inset-inline: calc((100% - (var(--columns) - 1) * var(--column-gap)) / (var(--columns) * 2));
+  border-block-start: 1px solid var(--line);
+}
+.lanes::before { inset-block-start: 0; }
+.lanes::after { inset-block-end: 0; }
+.lanes > .node { position: relative; }
+.lanes > .node::before {
+  content: ""; position: absolute; inset-inline-start: 50%; inset-block-start: -15px;
+  height: 14px; border-inline-start: 1px solid var(--line);
+}
+.lanes > .node::after { inset-block-end: auto; inset-block-start: -9px; }
+.lanes > .node > p:last-child::after {
+  content: ""; position: absolute; inset-inline-start: 50%; inset-block-end: -15px;
+  height: 14px; border-inline-start: 1px solid var(--line);
+}
+.lanes + .arrow, .arrow:has(+ .lanes) { height: 16px; }
+.arrow:has(+ .lanes)::after { display: none; }
+@media (max-width: 650px) {
+  main { margin: 0; }
+  .lanes { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0 10px; border-inline: 1px solid var(--line); }
+  .lanes::before, .lanes::after, .lanes > .node::before, .lanes > .node::after, .lanes > .node > p:last-child::after { display: none; }
+}
+@media print {
+  :root { color-scheme: light; --canvas: white; --paper: white; --card: #f3f6f5; --text: #172321; --muted: #314a44; --accent: #18554c; --line: #81958e; }
+  main { margin: 0; padding: 0; max-width: none; }
+  .checkpoint { background: #eaf3ef; }
+  .node, .checkpoint, .lanes { break-inside: avoid; }
+  h2 { break-after: avoid; }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+<nav><a href="DEVELOPMENT_PLAN.fa.html">چک‌لیست کامل فارسی</a> · <a href="DEVELOPMENT_PLAN.html" lang="en" dir="ltr">English checklist</a></nav>
+<h1>نقشهٔ راه ساخت نسخهٔ آزمایشی هم‌ساز</h1>
+<p>از بارگذاری PDF مناقصه تا گزارشی که می‌گوید چه چیزی را باید اصلاح کنیم و مدرکش در کدام صفحه است.</p>
+<p>کادرهای یک شاخه را می‌شود هم‌زمان پیش برد. وابستگی‌های داخل هر شاخه در توضیح کارها آمده‌اند.</p>
+</header>
+
+<section aria-labelledby="phase-1">
+<h2 id="phase-1">تحویل اول · اسناد خریدار را بخوانیم</h2>
+<p class="section-note">۱۴ آذر تا شروع کارهای ۱۵ آذر</p>
+<div class="flow">
+<div class="node single"><h3><span>۰۱</span> یک نمونهٔ مشترک بسازید</h3><p>روی مثال گارانتی و اطلاعاتی که هر بخش باید به بخش بعد بدهد توافق کنید.</p></div>
+<span class="arrow" aria-hidden="true"></span>
+<ul class="lanes" aria-label="کارهای قابل انجام پس از کار ۰۱">
+<li class="node"><h3><span>۰۲</span> فایل‌های نمونه</h3><p>بستهٔ تمرین را بسازید و پروندهٔ آزمون نهایی را نزد ارزیاب بگذارید.</p></li>
+<li class="node"><h3><span>۰۳</span> بارگذاری و ذخیره</h3><p>فایل‌ها، نسخه‌ها، صف بررسی و پیوند صفحهٔ PDF را آماده کنید.</p></li>
+<li class="node"><h3><span>۰۴</span> خواندن PDF فارسی</h3><p>با اولین فایل کار ۰۲ شروع کنید. خواندن متن و جدول را با PDF اصلی بسنجید.</p></li>
+<li class="node"><h3><span>۰۵</span> دسترسی به مدل</h3><p>روی کامپیوتر مقصد دسترسی و اندازهٔ بسته را امتحان کنید.</p></li>
+</ul>
+<span class="arrow" aria-hidden="true"></span>
+<div class="checkpoint"><h3>۰۶ · بند خریدار و صفحهٔ آن دیده می‌شود</h3><p>کاربر PDF را بارگذاری می‌کند. برنامه شرط را پیدا می‌کند و کاربر می‌تواند همان صفحه را باز کند.</p></div>
+</div>
+</section>
+
+<section aria-labelledby="phase-2">
+<h2 id="phase-2">تحویل دوم · مشکل پیشنهاد را با مدرک نشان دهیم</h2>
+<p class="section-note">۱۵ تا ۱۶ آذر · کارهای ۰۸ و ۰۹ می‌توانند با نمونهٔ کار ۰۱ زودتر شروع شوند.</p>
+<div class="flow">
+<ul class="lanes three" aria-label="بخش‌هایی که برای ساخت گزارش به هم وصل می‌شوند">
+<li class="node"><h3><span>۰۷</span> جواب فروشنده</h3><p>بعد از ۰۶، مدرک هر شرط را در فایل‌های پیشنهاد پیدا کنید.</p></li>
+<li class="node"><h3><span>۰۸</span> بررسی مدرک</h3><p>پیش از نمایش نتیجه، کالا، نسخه، شمارهٔ صفحه و نقل‌قول را بررسی کنید.</p></li>
+<li class="node"><h3><span>۰۹</span> صفحهٔ گزارش</h3><p>کار لازم برای هر مشکل و پیوند مدرک را در گزارش فارسی نشان دهید.</p></li>
+</ul>
+<span class="arrow" aria-hidden="true"></span>
+<div class="checkpoint"><h3>۱۰ · فایل خام به گزارش کامل می‌رسد</h3><p>مثلاً گزارش می‌گوید گارانتی باید از نصب حساب شود و برای این اختلاف صفحهٔ خریدار و فروشنده را نشان می‌دهد.</p></div>
+</div>
+</section>
+
+<section aria-labelledby="phase-3">
+<h2 id="phase-3">تحویل سوم · نسخه‌های تازه را بررسی کنیم و برنامه را تحویل دهیم</h2>
+<p class="section-note">۱۷ تا ۲۰ آذر · نسخهٔ قابل آزمایش تا ۱۸ آذر روی کامپیوتر مقصد آماده باشد.</p>
+<div class="flow">
+<ul class="lanes two" aria-label="بررسی نسخه‌ها و آماده‌سازی نصب">
+<li class="node"><h3><span>۱۱</span> مقایسهٔ نسخه‌ها</h3><p>بعد از ۱۰، نشان دهید اصلاح پیشنهاد کدام هشدار را برطرف می‌کند و اصلاحیهٔ خریدار چه هشداری اضافه می‌کند.</p></li>
+<li class="node"><h3><span>۱۲</span> نصب و بازیابی</h3><p>با خروجی ۰۳ نصب را آماده کنید. بعد از ۱۰ و ۱۱، روی کامپیوتر مقصد قطع برنامه و تلاش دوباره را امتحان کنید.</p></li>
+</ul>
+<span class="arrow" aria-hidden="true"></span>
+<div class="checkpoint"><h3>۱۳ · آزمون با پروندهٔ تازه</h3><p>۱۹ آذر · ارزیاب اولین گزارش خودکار را با پاسخ‌نامه می‌سنجد و امتیاز، زمان و هزینه را ثبت می‌کند.</p></div>
+<span class="arrow" aria-hidden="true"></span>
+<div class="checkpoint"><h3>۱۴ · رفع ایرادها و تحویل</h3><p>۲۰ آذر · ایرادهای مؤثر را رفع و دوباره آزمایش کنید. نسخهٔ قابل اجرا و راهنمای نصب را تحویل دهید.</p></div>
+</div>
+</section>
+</main>
+</body>
+</html>

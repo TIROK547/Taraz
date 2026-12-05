@@ -1,0 +1,29 @@
+document.documentElement.classList.add("enhanced");
+
+for (const input of document.querySelectorAll('input[type="file"]')) {
+  const names = document.getElementById(input.id + "-names");
+  const showNames = () => {
+    names.textContent = Array.from(input.files, file => file.name).join("\n") || "فایلی انتخاب نشده است";
+  };
+  input.addEventListener("change", showNames);
+  showNames();
+}
+for (const form of document.forms) {
+  const button = form.querySelector("button");
+  const original = button.cloneNode(true);
+  form.addEventListener("submit", () => {
+    button.disabled = true;
+    button.textContent = "در حال بررسی…";
+  });
+  window.addEventListener("pageshow", () => {
+    if (button.disabled) {
+      button.disabled = false;
+      button.replaceChildren(...original.cloneNode(true).childNodes);
+    }
+  });
+}
+for (const time of document.querySelectorAll("time[datetime]")) {
+  time.textContent = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short" })
+    .format(new Date(time.dateTime));
+}
+document.getElementById("print")?.addEventListener("click", () => window.print());
