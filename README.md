@@ -2,18 +2,35 @@
 
 این نسخه PDFهای خریدار و فروشنده را می‌گیرد و برای اعلام مدت و زمان شروع گارانتی، عبارت و صفحهٔ مربوط را نشان می‌دهد. پردازش روی کامپیوتر خودتان انجام می‌شود و بر اساس عبارت‌های صریح در متن است. کاربر باید مطابقت کالا و دامنهٔ گارانتی را بررسی کند.
 
-## اجرا
+## اجرا با uv
 
-با Python 3.11 یا جدیدتر، از پوشهٔ پروژه اجرا کنید.
+پس از نصب [uv](https://docs.astral.sh/uv/getting-started/installation/)، از پوشهٔ پروژه اجرا کنید. پروژه به Python 3.11 یا جدیدتر نیاز دارد. uv محیط مجازی را می‌سازد و نسخه‌های ثبت‌شده در `uv.lock` را نصب می‌کند.
 
 ```sh
-python3 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m hamsaz.samples
-.venv/bin/waitress-serve --host=127.0.0.1 --port=8080 --call hamsaz.web:create_app
+uv sync --locked
+uv run --locked waitress-serve --host=127.0.0.1 --port=8080 --call hamsaz.web:create_app
 ```
 
-[برنامه را باز کنید](http://127.0.0.1:8080) و «اجرای نمونهٔ عمومی» را بزنید. دستور `hamsaz.samples` اصل فایل‌ها را از وب دانلود می‌کند. بارگذاری فایل‌های خودتان به دانلود نمونه‌ها نیاز ندارد.
+[برنامه را باز کنید](http://127.0.0.1:8080). برای فعال شدن «اجرای نمونهٔ عمومی»، در یک ترمینال دیگر `uv run --locked python -m hamsaz.samples` را اجرا کنید. این فرمان PDFهای عمومی را دانلود می‌کند. بارگذاری فایل‌های خودتان به دانلود نمونه‌ها نیاز ندارد.
+
+## اجرا با Docker
+
+```sh
+docker build -t taraz .
+docker run --rm --name taraz -p 127.0.0.1:8080:8080 -v taraz-data:/app/instance taraz
+```
+
+[برنامه را باز کنید](http://127.0.0.1:8080). PDFها و گزارش‌ها در volume به نام `taraz-data` می‌مانند و با ساخت دوبارهٔ کانتینر در دسترس‌اند. برای دانلود اختیاری نمونه‌ها در کانتینر در حال اجرا، از ترمینال دیگری این فرمان را اجرا کنید.
+
+```sh
+docker exec taraz /app/.venv/bin/python -m hamsaz.samples
+```
+
+## آزمون
+
+```sh
+uv run --locked python -m unittest discover -s tests -v
+```
 
 ## نمونه‌ها
 
