@@ -1,0 +1,189 @@
+import json
+import os
+import sqlite3
+import time
+import unittest
+from contextlib import closing
+from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+from hamsaz.web import create_app
+
+
+def pdf(*pages):
+    writer = PdfWriter()
+    for lines in pages:
+        page = writer.add_blank_page(612, 792)
+        font = DictionaryObject({
+            NameObject("/Type"): NameObject("/Font"),
+            NameObject("/Subtype"): NameObject("/Type1"),
+            NameObject("/BaseFont"): NameObject("/Helvetica"),
+        })
+        page[NameObject("/Resources")] = DictionaryObject({
+            NameObject("/Font"): DictionaryObject({NameObject("/F1"): font}),
+        })
+        content = DecodedStreamObject()
+        body = "\n".join(f"0 -20 Td <{line.encode('ascii').hex()}> Tj" for line in lines.splitlines())
+        content.set_data(f"BT /F1 12 Tf 50 750 Td\n{body}\nET".encode())
+        page.replace_contents(content)
+    output = BytesIO()
+    writer.write(output)
+    return output.getvalue()
+
+
+class ReviewWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        env = patch.dict(os.environ, {"HAMSAZ_DATA_DIR": directory.name})
+        env.start()
+        self.addCleanup(env.stop)
+        self.app = create_app()
+        self.app.testing = True
+        self.client = self.app.test_client()
+
+    def upload(self, path, **files):
+        streams = {role: [(BytesIO(data), name) for name, data in docs] for role, docs in files.items()}
+        with self.client as client:
+            response = client.post(path, data=streams)
+            response.request.input_stream.close()
+        self.assertEqual(response.status_code, 303, response.get_data(as_text=True))
+        return response.location
+
+    def wait(self, path):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            response = self.client.get(path)
+            if response.status_code != 202:
+                self.assertEqual(response.status_code, 200)
+                return response.get_data(as_text=True)
+            time.sleep(.02)
+        self.fail(f"Run did not finish: {path}")
+
+    def test_multifile_review_reopens_after_restart_and_deletes(self):
+        path = self.upload(
+            "/review",
+            buyer=[
+                ("warranty.pdf", pdf("Buyer warranty requirements", "\n".join([
+                    "Clause 1: Model ABC-10 must declare the warranty duration.",
+                    "Clause 2: Model ABC-10 at least 24 months warranty.",
+                    "Clause 3: Model ABC-10 warranty from installation.",
+                ]))),
+                ("documents.pdf", pdf('Attachment "datasheet.pdf" is required.\nCertificate must be delivered after contract signing.')),
+            ],
+            seller=[
+                ("offer.pdf", pdf("Model ABC-10 12 months warranty from delivery.")),
+                ("other.pdf", pdf("Model XYZ-20 24 months warranty from installation.")),
+            ],
+        )
+        report = self.wait(path)
+        for label in ("اعلام مدت گارانتی", "حداقل مدت گارانتی", "زمان شروع گارانتی",
+                      "پیوست پیدا نشد", "موعد تحویل مدرک"):
+            self.assertIn(label, report)
+        self.assertIn(f'{path}/0.pdf#page=2', report)
+        self.assertIn(f'{path}/2.pdf#page=1', report)
+
+        current = self.upload(f"{path}/versions", seller=[
+            ("corrected.pdf", pdf("Model ABC-10 24 months warranty from installation.")),
+            ("datasheet.pdf", pdf("Product specifications")),
+        ])
+        self.assertEqual(self.wait(current).count("رفع‌شده"), 3)
+        self.client = create_app().test_client()
+        self.assertIn("پیوست پیدا نشد", self.wait(path))
+        response = self.client.get(f"{path}/0.pdf")
+        self.addCleanup(response.close)
+        self.assertTrue(response.data.startswith(b"%PDF-"))
+        response.close()
+        self.assertIn(path, self.client.get("/archive").get_data(as_text=True))
+        self.assertEqual(self.client.post(f"{current}/delete").status_code, 400)
+        self.assertEqual(self.client.post(f"{current}/delete", data={
+            "confirm": "on", "scope": "case",
+        }).status_code, 303)
+        for version in (path, current):
+            self.assertEqual(self.client.get(version).status_code, 404)
+            self.assertEqual(self.client.get(f"{version}/0.pdf").status_code, 404)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            with closing(sqlite3.connect(self.root / "reports.sqlite3")) as db:
+                if db.execute("SELECT COUNT(*) FROM deletions").fetchone()[0] == 0:
+                    break
+            time.sleep(.02)
+        self.assertEqual(list((self.root / "runs").iterdir()), [])
+
+    def test_invalid_files_and_page_limit(self):
+        self.assertEqual(self.client.post("/review", data={
+            "buyer": (BytesIO(b"invalid"), "bad.pdf"),
+            "seller": (BytesIO(pdf("Offer")), "offer.pdf"),
+        }).status_code, 400)
+        path = self.upload("/review", buyer=[("buyer.pdf", pdf(*["Requirement"] * 50))],
+                           seller=[("seller.pdf", pdf("Offer"))])
+        self.assertIn("۵۰ صفحه", self.wait(path))
+        self.assertEqual(self.client.get(f"{path}/0.pdf").status_code, 404)
+
+    def test_supported_input_limits(self):
+        # Ten PDFs, fifty pages and exactly 25 million submitted bytes.
+        documents = [pdf(*["Specifications"] * 5) for _ in range(10)]
+        before, marker, trailer = documents[0].rpartition(b"startxref")
+        padding = 25_000_000 - sum(map(len, documents))
+        lines, rest = divmod(padding, 80)
+        comments = (b"%" + b" " * 78 + b"\n") * lines
+        if rest:
+            comments += b"\n" if rest == 1 else b"%" + b" " * (rest - 2) + b"\n"
+        documents[0] = before + comments + marker + trailer
+        path = self.upload(
+            "/review",
+            buyer=[(f"buyer-{i}.pdf", data) for i, data in enumerate(documents[:5])],
+            seller=[(f"seller-{i}.pdf", data) for i, data in enumerate(documents[5:])],
+        )
+        self.assertIn("<b>۵۰</b> صفحه", self.wait(path))
+
+    def test_resumes_saved_job_after_app_restart(self):
+        database = self.root / "reports.sqlite3"
+        run = "review-interrupted"
+        folder = self.root / "runs" / run
+        folder.mkdir()
+        (folder / "0.pdf").write_bytes(pdf("Model ABC-10 warranty from installation."))
+        (folder / "1.pdf").write_bytes(pdf("Model ABC-10 warranty from delivery."))
+        data = {"case_id": run, "parent": None, "demo": False,
+                "files": ["buyer.pdf", "seller.pdf"], "roles": ["buyer", "seller"]}
+        with closing(sqlite3.connect(database)) as db, db:
+            db.execute("INSERT INTO jobs VALUES (?, ?, ?, ?, ?, NULL)",
+                       (run, "2026-12-06T09:00:00+00:00", "Saved run", run, json.dumps(data)))
+        self.client = create_app().test_client()
+        text = self.wait(f"/runs/{run}")
+        self.assertIn("اختلاف در متن", text)
+        self.assertIn(f'/runs/{run}/1.pdf#page=1', text)
+
+    def test_seller_and_amendment_version_cycle(self):
+        baseline = self.upload(
+            "/review",
+            buyer=[("buyer.pdf", pdf("Clause 1: Model ABC-10 warranty from installation."))],
+            seller=[("initial.pdf", pdf("Model ABC-10 12 months warranty from delivery."))],
+        )
+        self.assertIn("تازه", self.wait(baseline))
+        revised = self.upload(f"{baseline}/versions", seller=[
+            ("revised.pdf", pdf("Model ABC-10 12 months warranty from installation.")),
+        ])
+        self.assertIn("رفع‌شده", self.wait(revised))
+        amended = self.upload(f"{revised}/versions", amendment=[
+            ("amendment.pdf", pdf("Amend clause 1: at least 24 months from installation.")),
+        ])
+        amended_report = self.wait(amended)
+        self.assertIn("حداقل مدت گارانتی", amended_report)
+        self.assertIn("تازه", amended_report)
+        self.assertIn(f"{amended}/2.pdf#page=1", amended_report)
+        self.assertIn(baseline, amended_report)
+        self.assertIn(revised, amended_report)
+        ambiguous = self.upload(f"{amended}/versions", amendment=[
+            ("vague.pdf", pdf("The warranty terms are updated.")),
+        ])
+        ambiguous_report = self.wait(ambiguous)
+        self.assertIn("اثر اصلاحیه نامعلوم", ambiguous_report)
+        self.assertIn("نیاز به بررسی", ambiguous_report)
+        self.assertNotIn("عبارت هم‌خوان", ambiguous_report)

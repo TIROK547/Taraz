@@ -8,7 +8,7 @@ for (const input of document.querySelectorAll('input[type="file"]')) {
   input.addEventListener("change", showNames);
   showNames();
 }
-for (const form of document.forms) {
+for (const form of document.querySelectorAll("form[data-review]")) {
   const button = form.querySelector("button");
   const original = button.cloneNode(true);
   form.addEventListener("submit", () => {
@@ -27,3 +27,6 @@ for (const time of document.querySelectorAll("time[datetime]")) {
     .format(new Date(time.dateTime));
 }
 document.getElementById("print")?.addEventListener("click", () => window.print());
+if (document.querySelector("[data-pending]")) {
+  window.setTimeout(() => window.location.reload(), 1500);
+}

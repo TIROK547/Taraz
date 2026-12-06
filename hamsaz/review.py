@@ -1,7 +1,9 @@
-"""Find warranty evidence in extracted page text."""
+"""Find and compare explicit, page-cited tender requirements."""
 
 import re
+from collections import Counter
 from dataclasses import dataclass
+from pathlib import PurePath
 
 
 @dataclass(frozen=True)
@@ -15,130 +17,307 @@ class Page:
 class Evidence:
     page: Page
     quote: str
-    event: str = ""
 
 
-WARRANTY = r"گارانتی|ضمانت|تضمین|warranty|guarantee"
-DECLARATION = re.compile(r"(?:مدت\s*زمان|مدت)\s+(?:گارانتی|ضمانت).{0,180}?الزامی", re.I)
-DURATION = re.compile(r"(?<!\w)(?:\d+|\(\d+\))\s*(?:ماه(?:ه)?|سال(?:ه)?|months?|years?)\b", re.I)
+@dataclass(frozen=True)
+class Clause:
+    evidence: Evidence
+    text: str
+
+    @property
+    def reference(self):
+        match = REFERENCE.match(self.text)
+        return match[1] if match else ""
+
+    @property
+    def scope(self):
+        named = MODEL.findall(self.text)
+        models = tuple(dict.fromkeys(named + PART_CODE.findall(self.text))) if named else ()
+        coverage = tuple(name for name, pattern in COVERAGES.items() if pattern.search(self.text))
+        return models, coverage
+
+
+WARRANTY = (
+    r"\b(?:گارانتی|warranty|guarantee|"
+    r"ضمانت(?!\s+نامه\s+بانکی)|"
+    r"تضمین(?!\s+(?:فوق|شرکت در|اجرای تعهدات|حسن انجام)))\b"
+)
+MODEL = re.compile(r"\b(?:مدل|model)(?:\s*[:：]\s*|\s+)([a-z0-9]+(?:[-_/][a-z0-9]+)*)\b")
+PART_CODE = re.compile(r"\b[a-z]+-\d+[a-z0-9]*(?:[-_/][a-z0-9]+)*\b")
+REFERENCE = re.compile(r"^(?:(?:اصلاح|جایگزین|amend|replace)\s+)?(?:بند|clause)\s+(\d+(?:[.-]\d+)*)(?=\s|[:：،]|$)")
+REPLACEMENT = re.compile(r"^(?:(?:اصلاح|جایگزین)\s+بند|(?:amend|replace)\s+clause)\s+\d+(?:[.-]\d+)*\s*[:：]")
+COVERAGES = {
+    name: re.compile(pattern)
+    for name, pattern in {
+        "بدنه": r"\b(?:بدنه|housing|enclosure|body)\b",
+        "قطعات": r"\b(?:قطعات|قطعه|parts|components)\b",
+        "کامل": r"\b(?:کامل|کل دستگاه|full|entire unit)\b",
+        "خدمات": r"\b(?:خدمات|اجرت|labor|labour|service)\b",
+        "باتری": r"\b(?:باتری|battery)\b",
+        "تعمیر": r"\b(?:تعمیر|repair)\b",
+        "لنز": r"\b(?:لنز|lens)\b",
+        "حسگر": r"\b(?:حسگر|سنسور|sensor)\b",
+        "کابل": r"\b(?:کابل|cable)\b",
+        "نرم‌افزار": r"\b(?:نرم افزار|software)\b",
+    }.items()
+}
+DECLARATION = re.compile(
+    r"(?:مدت\s*زمان|مدت)\s+(?:گارانتی|ضمانت).{0,180}?"
+    r"(?:الزامی|اعلام شود|ذکر شود|باید)|"
+    r"(?:must|shall)\s+(?:state|declare)\s+(?:the\s+)?warranty duration"
+)
+AMOUNT = r"\d+\s*(?:ماه(?:ه)?|سال(?:ه)?|months?|years?)\b"
+DURATION = re.compile(r"(?<!\w)" + AMOUNT)
+MONTH = re.compile(r"(\d+)\s*(?:ماه(?:ه)?|months?)\b")
+MINIMUM = r"(?:حداقل|دست\s*کم|at least|minimum(?: of)?)"
+MIN_MONTHS = re.compile(MINIMUM + r"\s*" + MONTH.pattern)
+QUALIFIER = re.compile(
+    r"حداکثر|تا سقف|\bتا\b|\bیا\b|در صورت|چنانچه|\bاگر\b|مشروط|"
+    r"حدود|کمتر از|بیشتر از|نیست|ندارد|نمی\s*\w+|نباشد|نباید|عدم|بدون|فاقد|"
+    r"\b(?:no|not|never|if|or|except|unless|conditional|without|cannot)\b|n't\b|"
+    r"up to|less than|more than|\d\s*[-–/.,٫]\s*\d"
+)
 START_EVENTS = {
-    "نصب": r"از\s+(?:زمان|تاریخ|روز)\s+نصب|from\s+(?:the\s+)?(?:date\s+of\s+)?installation",
-    "تحویل": r"از\s+(?:زمان|تاریخ|روز)\s+تحویل|from\s+(?:the\s+)?(?:date\s+of\s+)?delivery",
+    "نصب": r"از\s+(?:(?:زمان|تاریخ|روز)\s+)?نصب\b|from\s+(?:the\s+)?(?:date\s+of\s+)?installation",
+    "تحویل": r"از\s+(?:(?:زمان|تاریخ|روز)\s+)?تحویل\b|from\s+(?:the\s+)?(?:date\s+of\s+)?delivery",
     "تاریخ ساخت": r"از\s+(?:زمان|تاریخ|روز)\s+ساخت|from\s+(?:the\s+)?manufacture date",
 }
+ATTACHMENT = re.compile(r"\b(?:پیوست|ضمیمه|attachment)\s*[:：]?\s*(?:«([^»]+)»|\"([^\"]+)\"|([\w.-]+\.pdf)\b)")
+REQUIRED = re.compile(r"الزامی|ضروری|باید|ارائه شود|تحویل شود|\b(?:required|must|shall)\b")
+DOCUMENT = re.compile(r"\b(?:مدرک|گواهی|مستندات|certificate|document)\b")
+DELIVERY = re.compile(
+    r"\b(?:پس از (?:عقد|امضای) قرارداد|بعد از (?:عقد|امضای) قرارداد|"
+    r"هنگام (?:تحویل|نصب)|در مرحله (?:تحویل|نصب|عقد قرارداد)|"
+    r"همراه (?:پیشنهاد|کالا)|(?:after|upon) (?:contract signing|delivery|installation)|with the bid)\b"
+)
+
+CHECK_TITLES = {
+    "declaration": "اعلام مدت گارانتی",
+    "minimum": "حداقل مدت گارانتی",
+    "start": "زمان شروع گارانتی",
+    "attachment": "پیوست نام‌برده",
+    "delivery": "مرحلهٔ تحویل مدرک",
+}
+REVIEW = "نیاز به بررسی"
+MATCH = "عبارت هم‌خوان"
+DIFFERENCE = "اختلاف در متن"
+FOUND = "عبارت پیدا شد"
+MISSING = "پیوست پیدا نشد"
+OPEN_STATUSES = {REVIEW, DIFFERENCE, MISSING}
+
+
+def normalize(text):
+    text = re.sub(r"[\u064b-\u065f\u0670]", "", text)
+    return " ".join(text.translate(str.maketrans(
+        "يكۀة۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩\u200c", "یکهه01234567890123456789 "
+    )).split()).casefold()
 
 
 def clauses(pages):
     for page in pages:
-        text = " ".join(page.text.split())
-        for quote in re.split(r"(?<=[.!؟؛])\s+", text):
-            normalized = quote.translate(str.maketrans("يك", "یک")).replace("\u200c", " ")
-            if re.search(WARRANTY, normalized, re.I):
-                yield page, quote, normalized
+        for passage in re.split(r"[\n\r]+|(?<=[.!؟؛;])\s+", page.text):
+            if passage.strip():
+                yield Clause(Evidence(page, passage.strip()), normalize(passage))
 
 
-# Restrict numeric comparisons to an explicit model and a single warranty in months.
-MODEL = re.compile(r"(?:مدل|model)\s*[:：]?\s*([a-z0-9]+(?:[-_/][a-z0-9]+)*)\b", re.I)
-MINIMUM = re.compile(r"(?:حداقل|دست\s*کم|at least|minimum(?: of)?)\s*(\d+)\s*(?:ماه(?:ه)?|months?)\b", re.I)
-QUALIFIER = re.compile(
-    r"حداکثر|تا سقف|\bتا\b|\bیا\b|در صورت|حدود|کمتر از|بیشتر از|نیست|ندارد|"
-    r"up to|\bor\b|less than|except|unless|\d\s*[-–/.,٫]\s*\d", re.I
-)
+def warranty_text(text):
+    text = MODEL.sub("", text)
+    text = REFERENCE.sub("", text)
+    return " ".join(text.split())
 
 
-def warranty_months(text):
-    """Accept an amount tied directly to the warranty of a named item."""
-    clean = MODEL.sub("", text)
-    count = r"(?:حداقل|دست\s*کم|at least|minimum(?: of)?)?\s*(\d+)\s*(?:ماه(?:ه)?|months?)\b"
-    term = r"(?:گارانتی|ضمانت|warranty|guarantee)"
-    before = re.search(term + r"\s*[:،,]?\s*(?:(?:به مدت|برای|of|is)\s+)?" + count, clean, re.I)
-    after = re.search(count + r"\s+" + term, clean, re.I)
-    found = before or after
-    if found and len(DURATION.findall(clean)) == 1 and not QUALIFIER.search(clean):
-        return int(found[1])
+def warranty_duration(text):
+    count = rf"(?:{MINIMUM}\s*)?({AMOUNT})"
+    found = re.search(
+        rf"{WARRANTY}\s*[:،,]?\s*(?:(?:به مدت|برای|of|is)\s+)?{count}|"
+        rf"{count}\s+{WARRANTY}", text
+    )
+    if found and len(DURATION.findall(text)) == 1 and not QUALIFIER.search(text):
+        return found[1] or found[2]
     return None
 
 
-def minimum_findings(buyer, seller):
-    for page, quote, text in buyer:
-        minimum = MINIMUM.search(text)
-        if not minimum:
+def warranty_event(text, shorthand=False):
+    if QUALIFIER.search(text):
+        return None
+    events = [event for event, pattern in START_EVENTS.items() if re.search(pattern, text)]
+    if len(events) != 1:
+        return None
+    event = events[0]
+    event_pattern = START_EVENTS[event]
+    source = rf"{WARRANTY}(?:\s+(?:بدنه|قطعات|کامل|parts|housing))?(?:\s+(?:به مدت\s+)?(?:{MINIMUM}\s*)?{AMOUNT})?"
+    if re.search(rf"{source}\s*(?:محاسبه می شود\s+|starts?\s+|begins?\s+)?(?:{event_pattern})", text):
+        return event
+    if re.search(rf"(?:{event_pattern})\s+(?:ضمانت|تضمین)\s+می\s+(?:شود|نماید|کند)", text):
+        return event
+    if shorthand and re.search(rf"(?:{MINIMUM}\s*)?{AMOUNT}\s+(?:{event_pattern})", text):
+        return event
+    return None
+
+
+def attachment_name(text):
+    match = ATTACHMENT.search(text)
+    return next((part.strip() for part in match.groups() if part), "") if match else ""
+
+
+def requirements(clause, amendment=False):
+    text = REPLACEMENT.sub("", clause.text) if amendment else clause.text
+    if re.search(WARRANTY, text) or amendment:
+        if DECLARATION.search(text):
+            yield "declaration", True
+        if minimum := MIN_MONTHS.search(text):
+            cleaned = warranty_text(text)
+            duration = warranty_duration(cleaned)
+            months = MONTH.fullmatch(duration) if duration else None
+            if (months and int(months[1]) == int(minimum[1])) or (
+                amendment and MIN_MONTHS.match(cleaned.strip()) and not QUALIFIER.search(cleaned)
+                and len(DURATION.findall(cleaned)) == 1
+            ):
+                yield "minimum", int(minimum[1])
+            else:
+                yield "minimum", None
+        if any(re.search(p, text) for p in START_EVENTS.values()):
+            yield "start", warranty_event(warranty_text(text), shorthand=amendment)
+    if REQUIRED.search(text) and not QUALIFIER.search(warranty_text(text)):
+        if name := attachment_name(text):
+            yield "attachment", name
+        if DOCUMENT.search(text) and (stages := set(DELIVERY.findall(text))):
+            yield "delivery", next(iter(stages)) if len(stages) == 1 else None
+
+
+def finding(kind, clause, status, detail, seller=(), source=None):
+    models, coverage = clause.scope
+    buyer = [clause.evidence] if not source or source == clause else [source.evidence, clause.evidence]
+    return {
+        "key": [kind, clause.reference or clause.text, list(models), list(coverage)],
+        "title": CHECK_TITLES[kind],
+        "status": status, "detail": detail,
+        "buyer": buyer, "seller": list(seller),
+    }
+
+
+def compare_warranty(kind, expected, clause, seller):
+    models, coverage = clause.scope
+    candidates = []
+    for item in seller:
+        if len(models) != 1 or len(coverage) > 1 or item.scope != clause.scope:
             continue
-        models = MODEL.findall(text)
-        buyer_model = models[0].casefold() if len(models) == 1 else None
-        candidates = []
-        amounts = []
-        for source, passage, normalized in seller:
-            seller_models = [model.casefold() for model in MODEL.findall(normalized)]
-            if not buyer_model or buyer_model not in seller_models:
-                continue
-            candidates.append(Evidence(source, passage))
-            amount = warranty_months(normalized)
-            if seller_models == [buyer_model] and amount is not None and not MINIMUM.search(normalized):
-                amounts.append(amount)
-
-        status = "نیاز به بررسی"
-        detail = "برای مقایسه، مدل کالا و مدت گارانتی آن باید در هر دو سند روشن باشد."
-        if len(candidates) == len(amounts) == 1 and warranty_months(text) == int(minimum[1]):
-            required, offered = int(minimum[1]), amounts[0]
-            status = "اختلاف در متن" if offered < required else "عبارت هم‌خوان"
-            detail = f"برای مدل {models[0]}، خریدار حداقل {required} ماه خواسته و فروشنده {offered} ماه نوشته است."
-            if offered < required:
-                detail += f" مدت پیشنهادی {required - offered} ماه کمتر است."
-        yield {
-            "title": "حداقل مدت گارانتی",
-            "status": status,
-            "detail": detail,
-            "buyer": [Evidence(page, quote)],
-            "seller": candidates,
-        }
-
-
-def review(buyer_pages, seller_pages):
-    # shortcut: explicit warranty wording only, until an approved model can resolve item scope and paraphrases.
-    buyer = list(clauses(buyer_pages))
-    seller = list(clauses(seller_pages))
-    findings = []
-    declaration = next((Evidence(p, q) for p, q, t in buyer if DECLARATION.search(t)), None)
-    if declaration:
-        durations = [Evidence(p, q) for p, q, t in seller if DURATION.search(t)]
-        findings.append({
-            "title": "اعلام مدت گارانتی",
-            "status": "عبارت پیدا شد" if len(durations) == 1 else "نیاز به بررسی",
-            "detail": (
-                "در سند فروشنده مدت گارانتی ذکر شده است. عبارت زیر را با کالای موردنظر تطبیق دهید."
-                if len(durations) == 1 else "برنامه نتوانست یک عبارت روشن و یکتا برای مدت گارانتی مشخص کند."
-            ),
-            "buyer": [declaration],
-            "seller": durations,
-        })
-
-    def dates(items):
-        return [
-            Evidence(page, quote, event)
-            for page, quote, text in items
-            for event, pattern in START_EVENTS.items()
-            if re.search(pattern, text, re.I)
-        ]
-
-    expected, offered = dates(buyer), dates(seller)
-    if expected:
-        buyer_events = {e.event for e in expected}
-        seller_events = {e.event for e in offered}
-        if len(buyer_events) == len(seller_events) == 1:
-            required = next(iter(buyer_events))
-            declared = next(iter(seller_events))
-            status = "اختلاف در متن" if required != declared else "عبارت هم‌خوان"
-            detail = f"در سند خریدار مبنا «{required}» است و در سند مقابل «{declared}». دامنهٔ پوشش و کالای مربوط را بررسی کنید."
+        text = warranty_text(item.text)
+        if kind == "start" and not any(re.search(p, text) for p in START_EVENTS.values()):
+            continue
+        if kind != "start" and not DURATION.search(text) and not QUALIFIER.search(text):
+            continue
+        candidates.append(item)
+    evidence = [item.evidence for item in candidates]
+    if len(candidates) == 1 and expected is not None:
+        text = warranty_text(candidates[0].text)
+        if kind == "start":
+            if event := warranty_event(text):
+                return (MATCH if event == expected else DIFFERENCE,
+                        f"مبدأ خریدار «{expected}» و مبدأ فروشنده «{event}» است.", evidence)
         else:
-            status = "نیاز به بررسی"
-            detail = "برای مقایسه، باید زمان شروع گارانتی در هر دو طرف روشن باشد."
+            amount = warranty_duration(text)
+            if kind == "declaration" and amount:
+                return FOUND, f"فروشنده مدت «{amount}» را برای همین کالا نوشته است.", evidence
+            months = MONTH.fullmatch(amount) if amount else None
+            if months and not MIN_MONTHS.search(text):
+                offered = int(months[1])
+                return (MATCH if offered >= expected else DIFFERENCE,
+                        f"خریدار حداقل {expected} ماه خواسته و فروشنده {offered} ماه نوشته است.", evidence)
+    if len(models) == 1 and not evidence:
+        return REVIEW, "شاهدی برای همین مدل و پوشش در متن خوانای فروشنده پیدا نشد.", evidence
+    return REVIEW, "برای این بند، مدل، پوشش و عبارت گارانتی را در هر دو طرف بررسی کنید.", evidence
+
+
+def attachment_key(name):
+    stem = PurePath(name.replace("\\", "/")).name.removesuffix(".pdf")
+    return re.sub(r"[\s_-]+", "", stem)
+
+
+def attachment_evidence(name, seller_pages, seller_files):
+    wanted = attachment_key(name)
+    declared = {}
+    for page in seller_pages:
+        heading = next((line.strip() for line in page.text.splitlines() if line.strip()), "")
+        label = normalize(heading)
+        if ATTACHMENT.fullmatch(label) and attachment_key(attachment_name(label)) == wanted:
+            declared.setdefault(page.file, Evidence(page, heading))
+    for file, filename in seller_files:
+        if attachment_key(normalize(filename)) == wanted:
+            declared.setdefault(file, Evidence(Page(file, 0, ""), ""))
+    return list(declared.values())
+
+
+def review(buyer_pages, seller_pages, *, seller_files=(), amendments=()):
+    # shortcut: explicit wording and named scopes only, until an approved model is available.
+    buyer = list(clauses(buyer_pages))
+    seller_pages = list(seller_pages)
+    seller = list(clauses(seller_pages))
+    warranties = [clause for clause in seller if re.search(WARRANTY, clause.text)]
+    controls = [{kind: (value, clause) for kind, value in requirements(clause)} for clause in buyer]
+    ambiguous = []
+    for amendment in clauses(amendments):
+        targets = [i for i, original in enumerate(buyer) if controls[i] and amendment.reference
+                   and original.reference == amendment.reference]
+        changed = dict(requirements(amendment, amendment=True))
+        amended_models, amended_coverage = amendment.scope
+        if len(targets) == 1 and REPLACEMENT.match(amendment.text) and changed:
+            index = targets[0]
+            models, coverage = buyer[index].scope
+            if (not amended_models or amended_models == models) and (not amended_coverage or amended_coverage == coverage):
+                if all(value is not None for value in changed.values()):
+                    controls[index].update({kind: (value, amendment) for kind, value in changed.items()})
+                    continue
+        # An unknown reference can affect any clause. An explicit reference limits the uncertainty.
+        ambiguous.append((amendment, targets))
+
+    findings = []
+    for index, clause in enumerate(buyer):
+        for kind, (value, source) in controls[index].items():
+            uncertainty = [item.evidence for item, targets in ambiguous if not targets or index in targets]
+            if uncertainty:
+                row = finding(kind, clause, REVIEW, "اثر اصلاحیه بر این بند روشن نیست.", source=source)
+                row["buyer"].extend(uncertainty)
+            elif kind == "delivery" and value is None:
+                row = finding(kind, clause, REVIEW, "موعد تحویل مدرک در این بند روشن نیست.", source=source)
+            elif kind == "delivery":
+                row = finding(kind, clause, "موعد تحویل مدرک", f"مرحلهٔ تحویل طبق سند خریدار «{value}» است.", source=source)
+            elif kind == "attachment":
+                matches = attachment_evidence(value, seller_pages, seller_files)
+                status = FOUND if matches else MISSING
+                detail = (f"پیوست «{value}» در نسخهٔ جاری پیدا شد." if matches
+                          else f"پیوست «{value}» در فهرست فایل‌ها یا عنوان پیوست‌ها پیدا نشد. بستهٔ پیشنهاد را بررسی کنید.")
+                row = finding(kind, clause, status, detail, matches, source)
+            else:
+                status, detail, evidence = compare_warranty(kind, value, clause, warranties)
+                if kind == "minimum" and status == DIFFERENCE:
+                    detail += " مدت گارانتی پیشنهاد را به حداقل خواسته‌شده برسانید."
+                elif kind == "start" and status == DIFFERENCE:
+                    detail += " مبدأ گارانتی پیشنهاد را با بند خریدار تطبیق دهید."
+                row = finding(kind, clause, status, detail, evidence, source)
+            findings.append(row)
+    for item, _ in ambiguous:
         findings.append({
-            "title": "زمان شروع گارانتی",
-            "status": status,
-            "detail": detail,
-            "buyer": expected,
-            "seller": offered,
+            "key": ["amendment", item.text], "title": "اثر اصلاحیه نامعلوم",
+            "status": REVIEW, "detail": "بند مرجع یا متن تغییر با اطمینان تعیین نشد.",
+            "buyer": [item.evidence], "seller": [],
         })
-    findings.extend(minimum_findings(buyer, seller))
     return findings
+
+
+def mark_changes(findings, previous):
+    def identity(row):
+        return repr(row.get("key"))
+
+    counts = Counter(map(identity, findings))
+    prior_counts = Counter(map(identity, previous))
+    prior = {identity(row): row for row in previous}
+    for row in findings:
+        key = identity(row)
+        before = prior.get(key, {})
+        if counts[key] != 1 or prior_counts[key] > 1:
+            continue
+        if row["status"] in OPEN_STATUSES:
+            row["change"] = "باز" if before.get("status") in OPEN_STATUSES else "تازه"
+        elif row["status"] in {MATCH, FOUND} and row["seller"] and before.get("status") in OPEN_STATUSES:
+            row["change"] = "رفع‌شده"

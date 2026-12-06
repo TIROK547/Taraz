@@ -59,9 +59,14 @@ button:hover { filter: brightness(1.12); }
 summary { cursor: pointer; color: var(--accent); }
 ul { padding-inline-start: 20px; }
 .archive, .register { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 15px; }
+.register > form, .version-forms { margin-top: 15px; }
+.version-forms form { margin-block: 15px; }
+.report-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
 .record { padding: 10px 0; text-decoration: none; border-bottom: 1px solid var(--line); }
+.record[aria-current="page"] { color: var(--ink); font-weight: bold; }
 .record time { margin-inline-start: auto; color: var(--muted); font-size: .82rem; }
 .report-heading { justify-content: space-between; }
+.report-heading .print { white-space: nowrap; }
 .enhanced .js-only { display: inline-block; }
 .metrics { flex-wrap: wrap; gap: 8px 26px; }
 .metrics b { color: var(--accent); font-size: 1.2rem; }

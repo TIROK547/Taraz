@@ -1,8 +1,45 @@
 {% extends "base.html" %}
+{% macro archive_records(records) %}
+  {% for id, date, name in records %}
+  <a class="record" href="{{ url_for('report_page', run=id) }}"><bdi>{{ name }}</bdi><time datetime="{{ date }}">{{ date[:16]|replace('T',' ')|fa }}</time><span aria-hidden="true">←</span></a>
+  {% else %}<p class="muted">پس از اولین بررسی، گزارش آن را اینجا می‌بینید.</p>{% endfor %}
+{% endmacro %}
+{% macro deletion(run, has_versions=false) %}
+  <details class="register">
+    <summary>حذف گزارش و فایل‌ها</summary>
+    <form method="post" action="{{ url_for('delete', run=run) }}">
+      <label><input type="checkbox" name="confirm" required> حذف فایل‌های PDF و گزارش‌های انتخاب‌شده را تأیید می‌کنم.</label>
+      <div class="report-actions">
+        <button class="outline" name="scope" value="run">حذف این بررسی</button>
+        {% if has_versions %}<button class="outline" name="scope" value="case">حذف همهٔ نسخه‌های پرونده</button>{% endif %}
+      </div>
+    </form>
+  </details>
+{% endmacro %}
+{% macro file_picker(role, name) %}
+  <div class="file-row">
+    <label for="{{ role }}">{{ name }}</label>
+    <input type="file" id="{{ role }}" name="{{ role }}" accept=".pdf,application/pdf" aria-describedby="limits {{ role }}-names" multiple required>
+    <span class="picker" aria-hidden="true">انتخاب فایل‌ها</span>
+    <output id="{{ role }}-names" for="{{ role }}" aria-live="polite"></output>
+  </div>
+{% endmacro %}
 {% block content %}
-{% if run %}
+{% if recent_archive is defined %}
+  <div class="heading"><h1>بایگانی بررسی‌ها</h1></div>
+  {{ archive_records(recent_archive) }}
+{% elif pending or job_error %}
+  <div class="heading"><h1>{{ 'در صف بررسی' if pending else 'پردازش ناموفق' }}</h1><p class="subtitle"><bdi>{{ title }}</bdi></p></div>
+  {% if pending %}
+  <p class="notice" data-pending>پس از آماده شدن گزارش، همین صفحه به‌روز می‌شود. <a href="{{ url_for('report_page', run=run) }}">تازه‌سازی وضعیت</a></p>
+  {% else %}
+  <p class="notice" role="alert">{{ job_error }}</p>
+  <form method="post" action="{{ url_for('retry', run=run) }}" data-review><button class="outline">تلاش دوباره</button></form>
+  {{ deletion(run) }}
+  {% endif %}
+{% elif run %}
   <div class="heading report-heading">
-    <div><h1>گزارش بررسی گارانتی</h1><p class="subtitle">{{ title }}</p></div>
+    <div><h1>گزارش بررسی پیشنهاد</h1><p class="subtitle"><bdi>{{ title }}</bdi></p></div>
     <button class="outline print js-only" type="button" id="print">چاپ گزارش</button>
   </div>
   <div class="metrics">
@@ -16,52 +53,68 @@
     {% for f in findings %}
     <article class="finding">
       <div class="finding-head"><h2>{{ f.title }}</h2><strong class="status {{ 'attention' if f.status == 'اختلاف در متن' else '' }}">{{ f.status }}</strong></div>
+      {% if f.change %}<p class="status">وضعیت هشدار · {{ f.change }}</p>{% endif %}
       <p>{{ f.detail }}</p>
       <div class="evidence-grid">
         {% for role, evidence in [('اسناد خریدار', f.buyer), ('اسناد فروشنده', f.seller)] %}
         <div class="evidence"><h3>{{ role }}</h3>
         {% for item in evidence %}
-          <blockquote dir="auto">{{ item.quote }}</blockquote>
-          <a class="citation" href="{{ url_for('pdf', run=run, file_id=item.file) }}#page={{ item.number }}" target="_blank" rel="noopener"><bdi>{{ files[item.file] }}</bdi> · صفحهٔ {{ item.number|fa }}</a>
+          {% if item.quote %}<blockquote dir="auto">{{ item.quote }}</blockquote>{% endif %}
+          <a class="citation" href="{{ url_for('pdf', run=run, file_id=item.file) }}{% if item.number %}#page={{ item.number }}{% endif %}" target="_blank" rel="noopener"><bdi>{{ files[item.file] }}</bdi>{% if item.number %} · صفحهٔ {{ item.number|fa }}{% endif %}</a>
         {% else %}<p class="muted">شاهد قابل استنادی پیدا نشد.</p>{% endfor %}
         </div>
         {% endfor %}
       </div>
     </article>
-    {% else %}<p class="notice">در اسناد خریدار شرط روشنی برای بررسی گارانتی پیدا نشد.</p>{% endfor %}
+    {% else %}<p class="notice">در اسناد خریدار شرط روشنی برای بررسی پیدا نشد.</p>{% endfor %}
   </section>
-  <details class="register"><summary>فایل‌های این بررسی ({{ files|length|fa }})</summary><ul>{% for name in files %}<li>{{ 'خریدار' if roles[loop.index0] == 'buyer' else 'فروشنده' }} · <a href="{{ url_for('pdf', run=run, file_id=loop.index0) }}"><bdi>{{ name }}</bdi></a></li>{% endfor %}</ul></details>
+  <details class="register"><summary>فایل‌های این بررسی ({{ files|length|fa }})</summary><ul>{% for name in files %}<li>{{ {'buyer': 'خریدار', 'seller': 'فروشنده', 'amendment': 'اصلاحیهٔ خریدار'}[roles[loop.index0]] }} · <a href="{{ url_for('pdf', run=run, file_id=loop.index0) }}"><bdi>{{ name }}</bdi></a></li>{% endfor %}</ul></details>
+  <section class="register">
+    <h2>نسخه‌های پرونده</h2>
+    {% for id, date, name in versions %}
+    <a class="record" href="{{ url_for('report_page', run=id) }}"{% if run == id %} aria-current="page"{% endif %}>بررسی {{ loop.revindex|fa }}<time datetime="{{ date }}">{{ date[:16]|replace('T',' ')|fa }}</time></a>
+    {% endfor %}
+    {% if versions and versions[0][0] == run %}
+    <div class="version-forms">
+      <p class="muted" id="limits">سقف بستهٔ کامل · ۱۰ فایل، ۵۰ صفحه و ۲۵ مگابایت</p>
+      <form method="post" action="{{ url_for('run_review', parent=run) }}" enctype="multipart/form-data" data-review>
+        {{ file_picker('seller', 'فایل‌های کامل نسخهٔ تازهٔ فروشنده') }}
+        <button class="outline">بررسی نسخهٔ فروشنده</button>
+      </form>
+      <form method="post" action="{{ url_for('run_review', parent=run) }}" enctype="multipart/form-data" data-review>
+        {{ file_picker('amendment', 'فایل‌های اصلاحیهٔ خریدار') }}
+        <button class="outline">بررسی اصلاحیه</button>
+      </form>
+    </div>
+    {% endif %}
+  </section>
+  {{ deletion(run, true) }}
 {% else %}
   <div class="heading"><h1>بررسی پیشنهاد مناقصه</h1>
-    <p class="subtitle">شرایط گارانتی خریدار و فروشنده را کنار هم ببینید و هر اختلاف را در صفحهٔ اصلی سند بررسی کنید.</p>
+    <p class="subtitle">گارانتی، پیوست‌ها و موعد تحویل مدارک را با استناد به صفحهٔ سند بررسی کنید.</p>
   </div>
   {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
   <div class="workspace">
     <section class="panel intake" id="upload"><h2>مدارک پرونده</h2>
       <p class="muted" id="limits">PDF دارای متن · حداکثر ۱۰ فایل، ۵۰ صفحه و ۲۵ مگابایت در مجموع</p>
-      <form method="post" action="{{ url_for('run_review') }}" enctype="multipart/form-data">
+      <form method="post" action="{{ url_for('run_review') }}" enctype="multipart/form-data" data-review>
         {% for role, name in [('buyer','اسناد خریدار'), ('seller','فایل‌های فروشنده')] %}
-        <div class="file-row">
-          <label for="{{ role }}">{{ name }}</label>
-          <input type="file" id="{{ role }}" name="{{ role }}" accept=".pdf,application/pdf" aria-describedby="limits {{ role }}-names" multiple required>
-          <span class="picker" aria-hidden="true">انتخاب فایل‌ها</span>
-          <output id="{{ role }}-names" for="{{ role }}" aria-live="polite"></output>
-        </div>
+        {{ file_picker(role, name) }}
         {% endfor %}
-        <button class="primary">بررسی گارانتی <span aria-hidden="true">←</span></button>
+        <button class="primary">بررسی پیشنهاد <span aria-hidden="true">←</span></button>
       </form>
     </section>
     <aside class="panel sample" id="sample"><h2>پروندهٔ نمونه</h2>
       <div class="case-sheet"><span class="tab">اسناد عمومی</span><h3>مناقصهٔ ساروج بوشهر</h3><p>خرید تجهیزات نظارت تصویری</p><hr><span>شرایط مناقصه و پیش‌نویس قرارداد</span></div>
       <p>با سه PDF عمومی، یک گزارش واقعی از تفاوت متن گارانتی‌ها ببینید.</p>
-      {% if demo_ready %}<form method="post" action="{{ url_for('run_review') }}"><input type="hidden" name="mode" value="demo"><button class="outline">اجرای نمونهٔ عمومی <span aria-hidden="true">←</span></button></form>
+      {% if demo_ready %}<form method="post" action="{{ url_for('run_review') }}" data-review><input type="hidden" name="mode" value="demo"><button class="outline">اجرای نمونهٔ عمومی <span aria-hidden="true">←</span></button></form>
       {% else %}<p class="muted">نمونه‌ها را با دستور <code dir="ltr">python -m hamsaz.samples</code> دانلود کنید.</p>{% endif %}
       <details><summary>منبع فایل‌های نمونه</summary><ul>{% for _, name, url in sources %}<li><a href="{{ url }}"><bdi>{{ name }}</bdi></a></li>{% endfor %}</ul></details>
     </aside>
   </div>
   <section id="archive" class="archive"><h2>گزارش‌های اخیر</h2>
-    {% for id, date, name in recent %}<a class="record" href="{{ url_for('report_page', run=id) }}"><span>{{ name }}</span><time datetime="{{ date }}">{{ date[:16]|replace('T',' ')|fa }}</time><span aria-hidden="true">←</span></a>
-    {% else %}<p class="muted">پس از اولین بررسی، گزارش آن را اینجا می‌بینید.</p>{% endfor %}
+    {{ archive_records(recent) }}
+    {% if recent %}<p><a href="{{ url_for('archive') }}">مشاهدهٔ همهٔ بررسی‌ها</a></p>{% endif %}
   </section>
 {% endif %}
 {% endblock %}
