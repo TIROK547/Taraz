@@ -4,6 +4,33 @@
   <a class="record" href="{{ url_for('report_page', run=id) }}"><bdi>{{ name }}</bdi><time datetime="{{ date }}">{{ date[:16]|replace('T',' ')|fa }}</time></a>
   {% else %}<p class="muted">پس از اولین بررسی، گزارش آن را اینجا می‌بینید.</p>{% endfor %}
 {% endmacro %}
+{% macro run_sample(case, label) %}
+  <form method="post" action="{{ url_for('run_review') }}" data-review>
+    <input type="hidden" name="mode" value="demo">
+    <input type="hidden" name="sample" value="{{ case }}">
+    <button class="outline">{{ label }}</button>
+  </form>
+{% endmacro %}
+{% macro sample_catalog() %}
+  {% for case, (name, sources) in sample_cases.items() %}
+  <div class="case-sheet">
+    <h3>{{ name }}</h3>
+    {% set missing = sources|map(attribute=1)|reject('in', sample_files)|list %}
+    {% if not missing %}
+      {{ run_sample(case, 'اجرای نمونه') }}
+    {% else %}
+      <p class="muted">فایل‌های این نمونه هنوز کامل نیستند.</p>
+    {% endif %}
+    <details>
+      <summary>فایل‌های نمونه</summary>
+      <ul>{% for role, filename, url in sources %}
+        <li><a href="{{ url_for('sample_pdf', case=case, file_id=loop.index0) if filename in sample_files else url }}"><bdi>{{ filename }}</bdi></a>
+        {% if role == 'seller' %}<span class="muted"> · مرجع تمرینی</span>{% endif %}</li>
+      {% endfor %}</ul>
+    </details>
+  </div>
+  {% endfor %}
+{% endmacro %}
 {% macro deletion(run, has_versions=false) %}
   <details class="register">
     <summary>حذف گزارش و فایل‌ها</summary>
@@ -40,6 +67,10 @@
   </div>
   {% endfor %}
   {{ archive_records(recent_archive) }}
+  <section class="register sample" aria-labelledby="archive-samples">
+    <h2 id="archive-samples">پرونده‌های نمونه</h2>
+    {{ sample_catalog() }}
+  </section>
 {% elif pending or job_error %}
   <div class="heading"><h1>{{ 'در صف بررسی' if pending else 'پردازش ناموفق' }}</h1><p class="subtitle"><bdi>{{ title }}</bdi></p></div>
   {% if pending %}
@@ -59,7 +90,10 @@
     <span><b>{{ findings|length|fa }}</b> مورد بررسی</span>
     <span><b>{{ findings|selectattr('status','equalto','اختلاف در متن')|list|length|fa }}</b> اختلاف در متن</span>
   </div>
-  {% if demo %}<p class="note">نمونهٔ آموزشی با اسناد مناقصهٔ ساروج بوشهر و مشخصات عمومی دوربین هانیول. سند هانیول برای مقایسه انتخاب شده و متعلق به این مناقصه نیست.</p>{% endif %}
+  {% if demo %}
+  <p class="note">این گزارش آموزشی است. دیتاشیت عمومی هانیول مرجع مقایسه است و پیشنهاد واقعی این مناقصه نیست.</p>
+  {% if sample_id %}{{ run_sample(sample_id, 'اجرای دوبارهٔ نمونه') }}{% endif %}
+  {% endif %}
   {% if unreadable %}<aside class="notice"><strong>این صفحه‌ها متن قابل خواندن نداشتند</strong><ul>{% for page in unreadable %}<li><a href="{{ url_for('pdf', run=run, file_id=page.file) }}#page={{ page.number }}">{{ files[page.file] }} · صفحهٔ {{ page.number|fa }}</a></li>{% endfor %}</ul></aside>{% endif %}
   {% set status_styles = {'اختلاف در متن': 'attention', 'پیوست پیدا نشد': 'attention', 'نیاز به بررسی': 'uncertain', 'عبارت هم‌خوان': 'matched', 'عبارت پیدا شد': 'matched'} %}
   <section aria-label="نتیجهٔ مقایسه">
@@ -117,11 +151,8 @@
         <button class="primary">بررسی پیشنهاد</button>
       </form>
     </section>
-    <aside class="panel sample" id="sample"><h2>پروندهٔ نمونه</h2>
-      <div class="case-sheet"><h3>مناقصهٔ ساروج بوشهر</h3><p>شرایط مناقصه، پیش‌نویس قرارداد و دیتاشیت دوربین</p></div>
-      {% if demo_ready %}<form method="post" action="{{ url_for('run_review') }}" data-review><input type="hidden" name="mode" value="demo"><button class="outline">اجرای نمونهٔ عمومی</button></form>
-      {% else %}<p class="muted">دریافت فایل‌های نمونه</p><code class="sample-command" dir="ltr">uv run --locked python -m hamsaz.samples</code>{% endif %}
-      <details><summary>منبع فایل‌های نمونه</summary><ul>{% for _, name, url in sources %}<li><a href="{{ url }}"><bdi>{{ name }}</bdi></a></li>{% endfor %}</ul></details>
+    <aside class="panel sample" id="sample"><h2>پرونده‌های نمونه</h2>
+      {{ sample_catalog() }}
     </aside>
   </div>
   <section id="archive" class="archive"><h2>گزارش‌های اخیر</h2>

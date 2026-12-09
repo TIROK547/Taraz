@@ -17,7 +17,7 @@ from pypdf import PdfReader
 from pypdf.errors import PyPdfError
 
 from .review import DIFFERENCE, MISSING, REVIEW, Page, mark_changes, review
-from .samples import SAMPLES
+from .samples import SAMPLE_CASES
 
 
 MAX_BYTES = 25_000_000
@@ -97,15 +97,21 @@ def analyze(folder, data, previous):
 
 def create_app():
     app = Flask(__name__)
+    trusted_hosts = ["localhost", "127.0.0.1", "[::1]"]
+    if trusted_host := os.environ.get("HAMSAZ_TRUSTED_HOST"):
+        trusted_hosts.append(trusted_host)
+    public_host = os.environ.get("HAMSAZ_PUBLIC_HOST", "").strip().lower()
+    if public_host:
+        trusted_hosts.append(public_host)
     app.config.update(
-        TRUSTED_HOSTS=["localhost", "127.0.0.1", "[::1]"],
+        TRUSTED_HOSTS=trusted_hosts,
         MAX_CONTENT_LENGTH=MAX_BYTES + 32_768,
         MAX_FORM_PARTS=MAX_FILES + 2,
     )
     root = Path(os.environ.get("HAMSAZ_DATA_DIR") or app.instance_path).resolve()
     uploads = root / "runs"
     uploads.mkdir(parents=True, exist_ok=True)
-    samples = Path(app.instance_path) / "samples"
+    samples = root / "samples"
     database = root / "reports.sqlite3"
     worker_guard = Lock()
     worker = None
@@ -221,17 +227,18 @@ def create_app():
                     UNION ALL SELECT id, created, title FROM jobs
                 ) ORDER BY created DESC LIMIT 5"""
             ).fetchall()
-        return render_template(
-            "review.html",
-            demo_ready=all((samples / name).is_file() for _, name, _ in SAMPLES),
-            sources=SAMPLES, recent=recent,
-            **context,
-        )
+        return render_template("review.html", sample_cases=SAMPLE_CASES, recent=recent,
+                               sample_files={name for _, files in SAMPLE_CASES.values()
+                                             for _, name, _ in files if (samples / name).is_file()},
+                               **context)
 
     def same_site():
         if request.headers.get("Sec-Fetch-Site") == "cross-site":
             abort(403)
-        if request.origin and request.origin.rstrip("/") != request.host_url.rstrip("/"):
+        expected_origin = request.host_url.rstrip("/")
+        if public_host and request.host.lower() in (public_host, f"{public_host}:443"):
+            expected_origin = f"https://{public_host}"
+        if request.origin and request.origin.rstrip("/") != expected_origin:
             abort(403)
 
     @app.get("/")
@@ -248,6 +255,13 @@ def create_app():
             deletions = db.execute("SELECT id, failed FROM deletions ORDER BY rowid").fetchall()
         return show(recent_archive=records, deletions=deletions)
 
+    @app.get("/samples/<case>/<int:file_id>.pdf")
+    def sample_pdf(case, file_id):
+        if case not in SAMPLE_CASES or file_id >= len(SAMPLE_CASES[case][1]):
+            abort(404)
+        _, name, _ = SAMPLE_CASES[case][1][file_id]
+        return send_from_directory(samples, name, mimetype="application/pdf")
+
     @app.get("/about")
     def about():
         return render_template("about.html", title="درباره و راهنما")
@@ -260,12 +274,16 @@ def create_app():
     @app.post("/runs/<parent>/versions")
     def run_review(parent=None):
         same_site()
-        demo = parent is None and request.form.get("mode") == "demo"
-        if demo:
+        sample_id = None
+        if parent is None and request.form.get("mode") == "demo":
+            sample_id = request.form.get("sample", "sarooj")
+            if sample_id not in SAMPLE_CASES:
+                abort(404)
+            sample_title, sample_sources = SAMPLE_CASES[sample_id]
             try:
-                documents = [(role, name, (samples / name).read_bytes()) for role, name, _ in SAMPLES]
+                documents = [(role, name, (samples / name).read_bytes()) for role, name, _ in sample_sources]
             except FileNotFoundError:
-                return show(error="ابتدا نمونه‌های عمومی را دانلود کنید."), 400
+                return show(error="فایل‌های این پروندهٔ نمونه هنوز کامل نیستند."), 400
         else:
             files = [(role, file) for role in ROLES for file in request.files.getlist(role) if file.filename]
             documents = [(role, file.filename, file.read()) for role, file in files]
@@ -295,7 +313,7 @@ def create_app():
                                for i, role in enumerate(saved["roles"]) if role != "seller" or "seller" not in roles]
                     documents = carried + documents
                 else:
-                    title = "مناقصهٔ ساروج بوشهر" if demo else documents[0][1]
+                    title = sample_title if sample_id is not None else documents[0][1]
                     case_id = None
                 if len(documents) > MAX_FILES or sum(
                     data.stat().st_size if isinstance(data, Path) else len(data) for _, _, data in documents
@@ -306,7 +324,8 @@ def create_app():
                     (run / f"{file_id}.pdf").write_bytes(data.read_bytes() if isinstance(data, Path) else data)
                 data = {
                     "case_id": case_id or run.name, "parent": parent,
-                    "demo": demo, "files": [name for _, name, _ in documents],
+                    "demo": sample_id is not None, "sample_id": sample_id,
+                    "files": [name for _, name, _ in documents],
                     "roles": [role for role, _, _ in documents],
                 }
                 created = datetime.now().astimezone().isoformat(timespec="microseconds")

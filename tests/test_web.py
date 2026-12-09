@@ -13,6 +13,7 @@ from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from hamsaz.web import create_app
+from hamsaz.samples import SAMPLE_CASES
 
 
 def pdf(*pages):
@@ -56,6 +57,33 @@ class ReviewWorkflowTests(unittest.TestCase):
         self.assertEqual(response.status_code, 303, response.get_data(as_text=True))
         return response.location
 
+    def test_lan_host_must_be_explicitly_trusted(self):
+        url = "http://192.0.2.10:32774"
+        self.assertEqual(self.client.get("/", base_url=url).status_code, 400)
+        with patch.dict(os.environ, {"HAMSAZ_TRUSTED_HOST": "192.0.2.10"}):
+            client = create_app().test_client()
+            self.assertEqual(client.get("/", base_url=url).status_code, 200)
+            self.assertEqual(client.get("/", base_url="http://192.0.2.20").status_code, 400)
+
+    def test_https_public_origin_works_through_an_http_proxy(self):
+        public = "mvp.tirok.ir"
+        with patch.dict(os.environ, {"HAMSAZ_PUBLIC_HOST": public, "HAMSAZ_TRUSTED_HOST": "192.0.2.10"}):
+            client = create_app().test_client()
+            self.assertEqual(client.get("/", base_url=f"http://{public}").status_code, 200)
+            self.assertEqual(client.get("/", base_url="http://192.0.2.10:32774").status_code, 200)
+            self.assertEqual(client.get("/", base_url="http://other.tirok.ir").status_code, 400)
+            content = pdf("Model ABC-10 warranty from installation.")
+            accepted = client.post("/review", base_url=f"http://{public}", headers={"Origin": f"https://{public}"},
+                                   data={"buyer": (BytesIO(content), "buyer.pdf"),
+                                         "seller": (BytesIO(content), "seller.pdf")})
+            self.assertEqual(accepted.status_code, 303)
+            self.wait(accepted.location)
+            for origin in ("https://other.tirok.ir", f"http://{public}"):
+                self.assertEqual(client.post("/review", base_url=f"http://{public}",
+                                             headers={"Origin": origin}).status_code, 403)
+            self.assertEqual(client.post("/review", base_url="http://192.0.2.10:32774",
+                                         headers={"Origin": f"https://{public}"}).status_code, 403)
+
     def wait(self, path):
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
@@ -65,6 +93,32 @@ class ReviewWorkflowTests(unittest.TestCase):
                 return response.get_data(as_text=True)
             time.sleep(.02)
         self.fail(f"Run did not finish: {path}")
+
+    def test_sample_files_and_reruns_survive_report_deletion(self):
+        samples = self.root / "samples"
+        samples.mkdir()
+        title, documents = SAMPLE_CASES["salco"]
+        self.assertEqual(self.client.post("/review", data={"mode": "demo", "sample": "salco"}).status_code, 400)
+        self.assertEqual(self.client.post("/review", data={"mode": "demo", "sample": "../runs"}).status_code, 404)
+        content = pdf("Model ABC-10 warranty from installation.")
+        for _, name, _ in documents:
+            (samples / name).write_bytes(content)
+        original = self.client.get("/samples/salco/0.pdf")
+        self.addCleanup(original.close)
+        self.assertEqual(original.data, content)
+        self.assertEqual(self.client.get("/samples/salco/99.pdf").status_code, 404)
+        first = self.client.post("/review", data={"mode": "demo", "sample": "salco"}).location
+        self.assertIn("اجرای دوبارهٔ نمونه", self.wait(first))
+        second = self.client.post("/review", data={"mode": "demo", "sample": "salco"}).location
+        self.assertNotEqual(first, second)
+        self.assertIn(title, self.wait(second))
+        self.assertEqual(self.client.post(f"{first}/delete", data={"confirm": "on"}).status_code, 303)
+        self.client = create_app().test_client()
+        self.assertEqual(self.client.get(first).status_code, 404)
+        archive = self.client.get("/archive").get_data(as_text=True)
+        self.assertIn(second, archive)
+        self.assertIn('value="salco"', archive)
+        self.assertEqual((samples / documents[0][1]).read_bytes(), content)
 
     def test_multifile_review_reopens_after_restart_and_deletes(self):
         path = self.upload(

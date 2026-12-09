@@ -1,0 +1,18 @@
+name: taraz
+
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      HAMSAZ_TRUSTED_HOST: "${TARAZ_BIND_IP:-127.0.0.1}"
+      HAMSAZ_PUBLIC_HOST: "${TARAZ_DOMAIN:-}"
+    ports:
+      - "${TARAZ_BIND_IP:-127.0.0.1}:${TARAZ_PORT:-8080}:8080"
+    volumes:
+      - data:/app/instance
+
+volumes:
+  data:
+    external: true
+    name: "${TARAZ_VOLUME:-taraz-data}"
