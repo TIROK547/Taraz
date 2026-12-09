@@ -98,7 +98,8 @@ class ReviewWorkflowTests(unittest.TestCase):
         samples = self.root / "samples"
         samples.mkdir()
         title, documents = SAMPLE_CASES["salco"]
-        self.assertEqual(self.client.post("/review", data={"mode": "demo", "sample": "salco"}).status_code, 400)
+        with self.client.get("/samples/salco/0.pdf") as bundled:
+            self.assertEqual(bundled.status_code, 200)
         self.assertEqual(self.client.post("/review", data={"mode": "demo", "sample": "../runs"}).status_code, 404)
         content = pdf("Model ABC-10 warranty from installation.")
         for _, name, _ in documents:

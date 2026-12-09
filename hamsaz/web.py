@@ -219,6 +219,10 @@ def create_app():
     def persian_digits(value):
         return str(value).translate(str.maketrans("0123456789", "۰۱۲۳۴۵۶۷۸۹"))
 
+    def sample_path(name):
+        downloaded = samples / name
+        return downloaded if downloaded.is_file() else BUNDLED / name
+
     def show(**context):
         with connect() as db:
             recent = db.execute(
@@ -229,7 +233,7 @@ def create_app():
             ).fetchall()
         return render_template("review.html", sample_cases=SAMPLE_CASES, sample_info=SAMPLE_INFO, recent=recent,
                                sample_files={name for _, files in SAMPLE_CASES.values()
-                                             for _, name, url in files if ((samples if url else BUNDLED) / name).is_file()},
+                                             for _, name, _ in files if sample_path(name).is_file()},
                                **context)
 
     def same_site():
@@ -259,8 +263,8 @@ def create_app():
     def sample_pdf(case, file_id):
         if case not in SAMPLE_CASES or file_id >= len(SAMPLE_CASES[case][1]):
             abort(404)
-        _, name, url = SAMPLE_CASES[case][1][file_id]
-        return send_from_directory(samples if url else BUNDLED, name, mimetype="application/pdf")
+        _, name, _ = SAMPLE_CASES[case][1][file_id]
+        return send_from_directory(sample_path(name).parent, name, mimetype="application/pdf")
 
     @app.get("/about")
     def about():
@@ -281,7 +285,7 @@ def create_app():
                 abort(404)
             sample_title, sample_sources = SAMPLE_CASES[sample_id]
             try:
-                documents = [(role, name, ((samples if url else BUNDLED) / name).read_bytes()) for role, name, url in sample_sources]
+                documents = [(role, name, sample_path(name).read_bytes()) for role, name, _ in sample_sources]
             except FileNotFoundError:
                 return show(error="فایل‌های این پروندهٔ نمونه هنوز کامل نیستند."), 400
         else:

@@ -30,7 +30,7 @@
       <summary>فایل‌های نمونه</summary>
       <ul>{% for role, filename, url in sources %}
         <li><a href="{{ url_for('sample_pdf', case=case, file_id=loop.index0) if filename in sample_files else url }}"><bdi>{{ filename }}</bdi></a>
-        {% if role == 'seller' %}<span class="muted"> · {{ "مرجع تمرینی" if url else "پیشنهاد ساختگی" }}</span>{% endif %}</li>
+        {% if role == 'seller' %}<span class="muted"> · {{ "مرجع تمرینی" if url else "گزیدهٔ سند عمومی" }}</span>{% endif %}</li>
       {% endfor %}</ul>
     </details>
   </div>
@@ -108,8 +108,8 @@
     <span><b>{{ findings|selectattr('status','equalto','اختلاف در متن')|list|length|fa }}</b> اختلاف در متن</span>
   </div>
   {% if demo %}
-  <p class="note">این گزارش آموزشی است. {% if sample_id in sample_cases and not sample_cases[sample_id][1][0][2] %}اسناد خریدار و فروشنده برای آزمون ساخته شده‌اند.{% else %}دیتاشیت عمومی هانیول مرجع مقایسه است و پیشنهاد واقعی این مناقصه نیست.{% endif %}</p>
-  {% if sample_id %}{{ run_sample(sample_id, 'اجرای دوبارهٔ نمونه') }}{% endif %}
+  <p class="note">این گزارش آموزشی است. فایل‌ها برای تمرین کنار هم قرار گرفته‌اند و پیشنهاد واقعی فروشنده محسوب نمی‌شوند.</p>
+  {% if sample_id in sample_cases %}{{ run_sample(sample_id, 'اجرای دوبارهٔ نمونه') }}{% endif %}
   {% endif %}
   {% if unreadable %}<aside class="notice"><strong>این صفحه‌ها متن قابل خواندن نداشتند</strong><ul>{% for page in unreadable %}<li><a href="{{ url_for('pdf', run=run, file_id=page.file) }}#page={{ page.number }}">{{ files[page.file] }} · صفحهٔ {{ page.number|fa }}</a></li>{% endfor %}</ul></aside>{% endif %}
   {% set status_styles = {'اختلاف در متن': 'attention', 'پیوست پیدا نشد': 'attention', 'نیاز به بررسی': 'uncertain', 'عبارت هم‌خوان': 'matched', 'عبارت پیدا شد': 'matched'} %}
