@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% macro archive_records(records) %}
   {% for id, date, name in records %}
-  <a class="record" href="{{ url_for('report_page', run=id) }}"><bdi>{{ name }}</bdi><time datetime="{{ date }}">{{ date[:16]|replace('T',' ')|fa }}</time><span aria-hidden="true">←</span></a>
+  <a class="record" href="{{ url_for('report_page', run=id) }}"><bdi>{{ name }}</bdi><time datetime="{{ date }}">{{ date[:16]|replace('T',' ')|fa }}</time></a>
   {% else %}<p class="muted">پس از اولین بررسی، گزارش آن را اینجا می‌بینید.</p>{% endfor %}
 {% endmacro %}
 {% macro deletion(run, has_versions=false) %}
@@ -61,10 +61,11 @@
   </div>
   {% if demo %}<p class="note">نمونهٔ آموزشی با اسناد مناقصهٔ ساروج بوشهر و مشخصات عمومی دوربین هانیول. سند هانیول برای مقایسه انتخاب شده و متعلق به این مناقصه نیست.</p>{% endif %}
   {% if unreadable %}<aside class="notice"><strong>این صفحه‌ها متن قابل خواندن نداشتند</strong><ul>{% for page in unreadable %}<li><a href="{{ url_for('pdf', run=run, file_id=page.file) }}#page={{ page.number }}">{{ files[page.file] }} · صفحهٔ {{ page.number|fa }}</a></li>{% endfor %}</ul></aside>{% endif %}
+  {% set status_styles = {'اختلاف در متن': 'attention', 'پیوست پیدا نشد': 'attention', 'نیاز به بررسی': 'uncertain', 'عبارت هم‌خوان': 'matched', 'عبارت پیدا شد': 'matched'} %}
   <section aria-label="نتیجهٔ مقایسه">
     {% for f in findings %}
     <article class="finding">
-      <div class="finding-head"><h2>{{ f.title }}</h2><strong class="status {{ 'attention' if f.status == 'اختلاف در متن' else '' }}">{{ f.status }}</strong></div>
+      <div class="finding-head"><h2>{{ f.title }}</h2><strong class="status {{ status_styles.get(f.status, '') }}">{{ f.status }}</strong></div>
       {% if f.change %}<p class="status">وضعیت هشدار · {{ f.change }}</p>{% endif %}
       <p>{{ f.detail }}</p>
       <div class="evidence-grid">
@@ -113,14 +114,13 @@
         {% for role, name in [('buyer','اسناد خریدار'), ('seller','فایل‌های فروشنده')] %}
         {{ file_picker(role, name) }}
         {% endfor %}
-        <button class="primary">بررسی پیشنهاد <span aria-hidden="true">←</span></button>
+        <button class="primary">بررسی پیشنهاد</button>
       </form>
     </section>
     <aside class="panel sample" id="sample"><h2>پروندهٔ نمونه</h2>
-      <div class="case-sheet"><span class="tab">اسناد عمومی</span><h3>مناقصهٔ ساروج بوشهر</h3><p>خرید تجهیزات نظارت تصویری</p><hr><span>شرایط مناقصه و پیش‌نویس قرارداد</span></div>
-      <p>با سه PDF عمومی، یک گزارش واقعی از تفاوت متن گارانتی‌ها ببینید.</p>
-      {% if demo_ready %}<form method="post" action="{{ url_for('run_review') }}" data-review><input type="hidden" name="mode" value="demo"><button class="outline">اجرای نمونهٔ عمومی <span aria-hidden="true">←</span></button></form>
-      {% else %}<p class="muted">نمونه‌ها را با دستور <code dir="ltr">python -m hamsaz.samples</code> دانلود کنید.</p>{% endif %}
+      <div class="case-sheet"><h3>مناقصهٔ ساروج بوشهر</h3><p>شرایط مناقصه، پیش‌نویس قرارداد و دیتاشیت دوربین</p></div>
+      {% if demo_ready %}<form method="post" action="{{ url_for('run_review') }}" data-review><input type="hidden" name="mode" value="demo"><button class="outline">اجرای نمونهٔ عمومی</button></form>
+      {% else %}<p class="muted">دریافت فایل‌های نمونه</p><code class="sample-command" dir="ltr">uv run --locked python -m hamsaz.samples</code>{% endif %}
       <details><summary>منبع فایل‌های نمونه</summary><ul>{% for _, name, url in sources %}<li><a href="{{ url }}"><bdi>{{ name }}</bdi></a></li>{% endfor %}</ul></details>
     </aside>
   </div>
