@@ -1,4 +1,31 @@
 document.documentElement.classList.add("enhanced");
+const systemTheme = window.matchMedia("(prefers-color-scheme: dark)");
+const themeToggle = document.getElementById("theme-toggle");
+let themePreference;
+try {
+  themePreference = localStorage.getItem("taraz-theme");
+} catch {
+  // The switch still works for the current page when storage is disabled.
+}
+
+function applyTheme() {
+  const dark = themePreference ? themePreference === "dark" : systemTheme.matches;
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  themeToggle.setAttribute("aria-pressed", String(dark));
+}
+
+themeToggle.addEventListener("click", () => {
+  themePreference = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  try {
+    localStorage.setItem("taraz-theme", themePreference);
+  } catch {
+    // Keep the current selection in memory.
+  }
+  applyTheme();
+});
+systemTheme.addEventListener("change", applyTheme);
+applyTheme();
+
 
 for (const input of document.querySelectorAll('input[type="file"]')) {
   const names = document.getElementById(input.id + "-names");
