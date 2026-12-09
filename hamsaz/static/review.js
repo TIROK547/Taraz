@@ -57,3 +57,39 @@ document.getElementById("print")?.addEventListener("click", () => window.print()
 if (document.querySelector("[data-pending]")) {
   window.setTimeout(() => window.location.reload(), 1500);
 }
+
+const progressPanel = document.querySelector("[data-review-progress]");
+if (progressPanel) {
+  const bar = progressPanel.querySelector("progress");
+  const percent = progressPanel.querySelector("[data-percent]");
+  const steps = progressPanel.querySelectorAll("li");
+  const status = progressPanel.querySelector('[role="status"]');
+  const start = performance.now();
+  const format = new Intl.NumberFormat("fa-IR", { style: "percent" });
+  const timer = window.setInterval(() => {
+    const estimate = Math.floor(95 - 90 * Math.exp(-(performance.now() - start) / 6500));
+    bar.value = estimate;
+    percent.textContent = format.format(estimate / 100);
+    const current = Math.floor(estimate / 25);
+    steps.forEach((step, index) => {
+      if (index === current) step.setAttribute("aria-current", "step");
+      else step.removeAttribute("aria-current");
+    });
+  }, 300);
+
+  async function checkReport() {
+    try {
+      const result = await fetch(window.location.href, { method: "HEAD", cache: "no-store" });
+      if (result.status === 200 || result.status === 404) {
+        window.clearInterval(timer);
+        window.location.replace(window.location.href);
+        return;
+      }
+      status.textContent = result.status === 202 ? "گزارش پس از آماده‌شدن باز می‌شود." : "در حال تلاش دوباره برای دریافت وضعیت…";
+    } catch {
+      status.textContent = "ارتباط برقرار نشد؛ وضعیت دوباره بررسی می‌شود.";
+    }
+    window.setTimeout(checkReport, 1000);
+  }
+  window.setTimeout(checkReport, 600);
+}

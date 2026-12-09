@@ -104,6 +104,8 @@ button:disabled { opacity: .7; cursor: wait; }
 .primary:hover { background: var(--primary-hover); }
 .outline { background: var(--panel); color: var(--accent); }
 .outline:hover { background: var(--active); }
+.sample-list { direction: ltr; max-block-size: min(28rem, 55vh); max-block-size: min(28rem, 55svh); overflow-y: auto; scrollbar-gutter: stable; padding-inline: .35rem; }
+.sample-list > .case-sheet { direction: rtl; }
 .sample { background: var(--subtle); }
 .case-sheet { margin-block: .9rem; padding-block: .55rem; border-block: 1px solid var(--line); }
 .case-sheet p { color: var(--muted); }
@@ -181,6 +183,7 @@ blockquote[dir=auto] { text-align: start; }
   .report-heading { align-items: center; }
 }
 @media print {
+  .sample-list { max-block-size: none; overflow: visible; }
   :root { --canvas: #fff; --subtle: #fff; }
   nav, .enhanced .print, .enhanced .theme-toggle, .register { display: none; }
   .wrap { width: 100%; }
@@ -188,3 +191,9 @@ blockquote[dir=auto] { text-align: start; }
   .brand, .brand small { color: var(--ink); }
   .finding { break-inside: avoid; }
 }
+
+.review-progress { max-inline-size: 40rem; margin-inline: auto; }
+.review-progress > div { display: flex; justify-content: space-between; }
+.review-progress progress { display: block; width: 100%; height: 1rem; margin-block: .8rem; accent-color: var(--accent); }
+.review-progress ol { padding-inline-start: 1.6rem; color: var(--muted); line-height: 2; }
+.review-progress [aria-current="step"] { color: var(--accent); font-weight: bold; }

@@ -12,6 +12,7 @@
   </form>
 {% endmacro %}
 {% macro sample_catalog() %}
+<div class="sample-list" role="region" aria-label="فهرست پرونده‌های نمونه" tabindex="0">
   {% for case, (name, sources) in sample_cases.items() %}
   <div class="case-sheet">
     <h3>{{ name }}</h3>
@@ -34,6 +35,7 @@
     </details>
   </div>
   {% endfor %}
+</div>
 {% endmacro %}
 {% macro deletion(run, has_versions=false) %}
   <details class="register">
@@ -76,9 +78,20 @@
     {{ sample_catalog() }}
   </section>
 {% elif pending or job_error %}
-  <div class="heading"><h1>{{ 'در صف بررسی' if pending else 'پردازش ناموفق' }}</h1><p class="subtitle"><bdi>{{ title }}</bdi></p></div>
+  <div class="heading"><h1>{{ 'در حال بررسی اسناد' if pending else 'پردازش ناموفق' }}</h1><p class="subtitle"><bdi>{{ title }}</bdi></p></div>
   {% if pending %}
-  <p class="notice" data-pending>پس از آماده شدن گزارش، همین صفحه به‌روز می‌شود. <a href="{{ url_for('report_page', run=run) }}">تازه‌سازی وضعیت</a></p>
+  <section class="panel review-progress" data-review-progress aria-label="پیشرفت بررسی">
+    <div><strong>پیشرفت تقریبی</strong> <bdi data-percent>۵٪</bdi></div>
+    <progress max="100" value="5" aria-label="پیشرفت تقریبی بررسی"></progress>
+    <ol>
+      <li aria-current="step">آماده‌سازی فایل‌های پرونده</li>
+      <li>استخراج متن و شمارهٔ صفحه‌ها</li>
+      <li>مقایسهٔ بندهای خریدار و فروشنده</li>
+      <li>ثبت شواهد و آماده‌سازی گزارش</li>
+    </ol>
+    <small role="status">گزارش پس از آماده‌شدن باز می‌شود.</small>
+    <noscript><a href="{{ url_for('report_page', run=run) }}">مشاهدهٔ وضعیت گزارش</a></noscript>
+  </section>
   {% else %}
   <p class="notice" role="alert">{{ job_error }}</p>
   <form method="post" action="{{ url_for('retry', run=run) }}" data-review><button class="outline">تلاش دوباره</button></form>
