@@ -109,9 +109,11 @@ ul { padding-inline-start: 1.25rem; }
 .notice[role="alert"] { color: var(--danger); background: var(--danger-bg); border-color: #e7b9bf; }
 .finding { margin-top: 1rem; }
 .finding-head { justify-content: space-between; flex-wrap: wrap; gap: .35rem .75rem; }
-.finding-head .status { padding: .2rem .65rem; border-radius: .4rem; color: var(--accent); background: var(--active); }
+.case-sheet .status, .finding-head .status { padding: .2rem .65rem; border-radius: .4rem; color: var(--accent); background: var(--active); }
 .status { color: var(--muted); font-size: .8125rem; }
-.finding-head .attention { color: var(--danger); background: var(--danger-bg); }
+.status.attention { color: #861b22; background: #ffe0e1; }
+.status.uncertain { color: #654500; background: #ffea9b; }
+.status.matched { color: #135a33; background: #d3f4dc; }
 .finding-head .uncertain { color: var(--warning); background: var(--warning-bg); }
 .finding-head .matched { color: var(--success); background: var(--success-bg); }
 .evidence-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; margin-top: 1rem; }

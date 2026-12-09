@@ -16,7 +16,7 @@
   <div class="case-sheet">
     <h3>{{ name }}</h3>
     {% set status, expected = sample_info[case] %}
-    <strong class="status {{ 'attention' if status == 'تداخل دارد' else '' }}">وضعیت مورد انتظار · {{ status }}</strong>
+    <strong class="status {{ {'تداخل دارد': 'attention', 'نیاز به بررسی': 'uncertain', 'بدون تداخل': 'matched'}[status] }}">وضعیت مورد انتظار · {{ status }}</strong>
     <p>{{ expected }}</p>
     {% set missing = sources|map(attribute=1)|reject('in', sample_files)|list %}
     {% if not missing %}
