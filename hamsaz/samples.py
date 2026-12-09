@@ -32,11 +32,27 @@ SAMPLE_CASES = {
 }
 
 
+BUNDLED = Path(__file__).with_name("sample_pdfs")
+SAMPLE_INFO = {
+    "sarooj": ("نیاز به بررسی", "مدت و مبدأ گارانتی خواسته شده، اما دیتاشیت مرجع برای اثبات تعهد فروشنده کافی نیست."),
+    "salco": ("نیاز به بررسی", "۴ مورد «پیوست پیدا نشد» و ۲ مورد «نیاز به بررسی» برای زمان شروع گارانتی. فایل مرجع فروشنده مربوط به دوربین است."),
+    "sahand": ("نیاز به بررسی", "موتور فعلی هیچ بند قابل ارزیابی گزارش نمی‌کند. گزارش خالی است و تشخیص سازگاری به بررسی دستی نیاز دارد."),
+}
+for case, title, status, expected in (
+    ("short", "مدت کوتاه‌تر از حداقل", "تداخل دارد", "۱۲ ماه در برابر حداقل ۲۴ ماه: اختلاف در متن. شروع از نصب: عبارت هم‌خوان."),
+    ("early", "تفاوت تاریخ شروع", "تداخل دارد", "تحویل در برابر نصب: اختلاف در متن. مدت ۲۴ ماه: عبارت هم‌خوان."),
+    ("other", "پیشنهاد برای مدل دیگر", "نیاز به بررسی", "خریدار CAM-42 خواسته و فروشنده CAM-90 پیشنهاد داده؛ مدت و مبدأ هر دو نیاز به بررسی دارند."),
+    ("aligned", "پیشنهاد مطابق شرایط", "بدون تداخل", "مدل، مدت ۲۴ ماه و شروع از نصب یکسان‌اند؛ هر دو نتیجه عبارت هم‌خوان است."),
+):
+    SAMPLE_CASES[case] = (title, (("buyer", "terms.pdf", None), ("seller", case + ".pdf", None)))
+    SAMPLE_INFO[case] = (status, expected)
+
+
 if __name__ == "__main__":
     root = os.environ.get("HAMSAZ_DATA_DIR") or Path(__file__).resolve().parents[1] / "instance"
     destination = Path(root) / "samples"
     destination.mkdir(parents=True, exist_ok=True)
-    sources = {name: url for _, files in SAMPLE_CASES.values() for _, name, url in files}
+    sources = {name: url for _, files in SAMPLE_CASES.values() for _, name, url in files if url}
     failed = False
     for name, url in sources.items():
         path = destination / name
