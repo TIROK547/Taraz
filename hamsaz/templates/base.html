@@ -13,7 +13,10 @@
     <img src="{{ url_for('static', filename='mark.png') }}" width="42" height="42" alt="">
     <span><strong class="brand-name">تراز</strong><small>بررسی اسناد مناقصه</small></span>
   </a>
-  <button type="button" class="theme-toggle js-only" id="theme-toggle" aria-pressed="false">حالت تاریک</button>
+  <button type="button" class="theme-toggle js-only" id="theme-toggle" aria-pressed="false" aria-label="حالت تاریک" title="تغییر حالت نمایش">
+    <span class="theme-moon" aria-hidden="true">☾</span>
+    <span class="theme-sun" aria-hidden="true">☀</span>
+  </button>
   <nav aria-label="منوی اصلی">
     <a href="{{ url_for('index') }}"{% if request.endpoint == 'index' %} aria-current="page"{% endif %}>بررسی جدید</a>
     <a href="{{ url_for('archive') }}"{% if request.endpoint == 'archive' %} aria-current="page"{% endif %}>بایگانی</a>

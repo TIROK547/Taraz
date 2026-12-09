@@ -1,8 +1,18 @@
 {% extends "base.html" %}
-{% macro archive_records(records) %}
-  {% for id, date, name in records %}
-  <a class="record" href="{{ url_for('report_page', run=id) }}"><bdi>{{ name }}</bdi><time datetime="{{ date }}">{{ date[:16]|replace('T',' ')|fa }}</time></a>
-  {% else %}<p class="muted">پس از اولین بررسی، گزارش آن را اینجا می‌بینید.</p>{% endfor %}
+{% macro archive_records(records, list_id, heading_id) %}
+  <div id="{{ list_id }}" class="archive-results"{% if records %} role="region" aria-labelledby="{{ heading_id }}" tabindex="0"{% endif %}>
+    {% for id, date, name in records %}
+    <a class="record" href="{{ url_for('report_page', run=id) }}">
+      <span class="record-info">
+        <bdi>{{ name }}</bdi>
+        <time datetime="{{ date }}">{{ date[:16]|replace('T',' ')|fa }}</time>
+      </span>
+      <span class="record-open">باز کردن <span aria-hidden="true">←</span></span>
+    </a>
+    {% else %}
+    <p class="muted">پس از اولین بررسی، گزارش آن را اینجا می‌بینید.</p>
+    {% endfor %}
+  </div>
 {% endmacro %}
 {% macro run_sample(case, label) %}
   <form method="post" action="{{ url_for('run_review') }}" data-review>
@@ -59,7 +69,10 @@
 {% endmacro %}
 {% block content %}
 {% if recent_archive is defined %}
-  <div class="heading"><h1>بایگانی بررسی‌ها</h1></div>
+  <header class="heading archive-heading">
+    <h1>بایگانی بررسی‌ها</h1>
+    <a class="archive-new" href="{{ url_for('index') }}">بررسی جدید <span aria-hidden="true">＋</span></a>
+  </header>
   {% for id, failed in deletions %}
   <div class="notice"{% if failed %} role="alert"{% else %} data-pending{% endif %}>
     {% if failed %}
@@ -72,11 +85,26 @@
     {% endif %}
   </div>
   {% endfor %}
-  {{ archive_records(recent_archive) }}
-  <section class="register sample" aria-labelledby="archive-samples">
-    <h2 id="archive-samples">پرونده‌های نمونه</h2>
-    {{ sample_catalog() }}
-  </section>
+  <div class="archive-layout">
+    <section class="panel archive-reports" aria-labelledby="archive-reports">
+      <div class="archive-list-heading">
+        <h2 id="archive-reports">گزارش‌ها</h2>
+        <span class="muted" data-archive-count aria-live="polite">{{ recent_archive|length|fa }} بررسی</span>
+      </div>
+      {% if recent_archive %}
+      <div class="archive-search">
+        <label for="archive-query">جست‌وجو در گزارش‌ها</label>
+        <input type="search" id="archive-query" placeholder="نام پرونده" aria-controls="archive-results">
+      </div>
+      {% endif %}
+      {{ archive_records(recent_archive, 'archive-results', 'archive-reports') }}
+      <p class="muted" data-archive-empty hidden>گزارشی با این نام پیدا نشد.</p>
+    </section>
+    <section class="panel sample archive-samples" aria-labelledby="archive-samples">
+      <h2 id="archive-samples">پرونده‌های نمونه</h2>
+      {{ sample_catalog() }}
+    </section>
+  </div>
 {% elif pending or job_error %}
   <div class="heading"><h1>{{ 'در حال بررسی اسناد' if pending else 'پردازش ناموفق' }}</h1><p class="subtitle"><bdi>{{ title }}</bdi></p></div>
   {% if pending %}
@@ -172,8 +200,12 @@
       {{ sample_catalog() }}
     </aside>
   </div>
-  <section id="archive" class="archive"><h2>گزارش‌های اخیر</h2>
-    {{ archive_records(recent) }}
+  <section id="archive" class="panel archive-reports recent-reports" aria-labelledby="recent-reports">
+    <div class="archive-list-heading">
+      <h2 id="recent-reports">گزارش‌های اخیر</h2>
+      <span class="muted">{{ recent|length|fa }} بررسی</span>
+    </div>
+    {{ archive_records(recent, 'recent-results', 'recent-reports') }}
     {% if recent %}<p><a href="{{ url_for('archive') }}">مشاهدهٔ همهٔ بررسی‌ها</a></p>{% endif %}
   </section>
 {% endif %}

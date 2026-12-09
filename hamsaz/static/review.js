@@ -93,3 +93,32 @@ if (progressPanel) {
   }
   window.setTimeout(checkReport, 600);
 }
+
+const archiveQuery = document.getElementById("archive-query");
+if (archiveQuery) {
+  const count = document.querySelector("[data-archive-count]");
+  const empty = document.querySelector("[data-archive-empty]");
+  const numbers = new Intl.NumberFormat("fa-IR");
+  const normalize = text => text.toLowerCase().replace(/ي/g, "ی").replace(/ك/g, "ک").replace(/[\s\u200c]+/g, " ").trim();
+  const results = document.getElementById("archive-results");
+  const records = Array.from(results.querySelectorAll(".record"), link => ({
+    link,
+    name: normalize(link.querySelector("bdi").textContent),
+  }));
+
+  const filterReports = () => {
+    const query = normalize(archiveQuery.value);
+    let visible = 0;
+    for (const { link, name } of records) {
+      link.hidden = !name.includes(query);
+      if (!link.hidden) visible++;
+    }
+    count.textContent = numbers.format(visible) + " بررسی";
+    empty.hidden = visible > 0;
+  };
+  archiveQuery.addEventListener("input", () => {
+    filterReports();
+    results.scrollTop = 0;
+  });
+  filterReports();
+}
