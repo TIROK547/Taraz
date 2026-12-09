@@ -27,6 +27,18 @@
 {% block content %}
 {% if recent_archive is defined %}
   <div class="heading"><h1>بایگانی بررسی‌ها</h1></div>
+  {% for id, failed in deletions %}
+  <div class="notice"{% if failed %} role="alert"{% else %} data-pending{% endif %}>
+    {% if failed %}
+    <p>حذف فایل‌های بررسی ناموفق بود. ممکن است فایل‌ها هنوز روی دیسک باشند. <bdi>{{ id }}</bdi></p>
+    <form method="post" action="{{ url_for('retry_delete', run=id) }}">
+      <button class="outline">تلاش دوباره برای حذف</button>
+    </form>
+    {% else %}
+    <p>در انتظار حذف فایل‌های بررسی <bdi>{{ id }}</bdi></p>
+    {% endif %}
+  </div>
+  {% endfor %}
   {{ archive_records(recent_archive) }}
 {% elif pending or job_error %}
   <div class="heading"><h1>{{ 'در صف بررسی' if pending else 'پردازش ناموفق' }}</h1><p class="subtitle"><bdi>{{ title }}</bdi></p></div>
@@ -60,7 +72,7 @@
         <div class="evidence"><h3>{{ role }}</h3>
         {% for item in evidence %}
           {% if item.quote %}<blockquote dir="auto">{{ item.quote }}</blockquote>{% endif %}
-          <a class="citation" href="{{ url_for('pdf', run=run, file_id=item.file) }}{% if item.number %}#page={{ item.number }}{% endif %}" target="_blank" rel="noopener"><bdi>{{ files[item.file] }}</bdi>{% if item.number %} · صفحهٔ {{ item.number|fa }}{% endif %}</a>
+          <a class="citation" href="{{ url_for('pdf', run=run, file_id=item.file) }}{% if item.number %}#page={{ item.number }}{% endif %}" target="_blank" rel="noopener"><bdi>{{ files[item.file] }}</bdi>{% if item.number %} · صفحهٔ {{ item.number|fa }}{% else %} · تطبیق نام فایل{% endif %}</a>
         {% else %}<p class="muted">شاهد قابل استنادی پیدا نشد.</p>{% endfor %}
         </div>
         {% endfor %}

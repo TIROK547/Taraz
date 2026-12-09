@@ -92,7 +92,7 @@ def analyze(folder, data, previous):
     priority = {DIFFERENCE: 0, MISSING: 0, REVIEW: 1}
     findings.sort(key=lambda finding: priority.get(finding["status"], 2))
     return {**data, "page_count": count, "unreadable": unreadable, "findings": findings,
-            "rules_version": 1}
+            "rules_version": 2}
 
 
 def create_app():
@@ -125,6 +125,8 @@ def create_app():
                       (id TEXT PRIMARY KEY, created TEXT NOT NULL, title TEXT NOT NULL,
                        case_id TEXT NOT NULL, data TEXT NOT NULL, error TEXT)""")
         db.execute("CREATE TABLE IF NOT EXISTS deletions (id TEXT PRIMARY KEY)")
+        if not any(column[1] == "failed" for column in db.execute("PRAGMA table_info(deletions)")):
+            db.execute("ALTER TABLE deletions ADD COLUMN failed INTEGER NOT NULL DEFAULT 0")
         registered = {row[0] for row in db.execute(
             "SELECT id FROM reports UNION SELECT id FROM jobs UNION SELECT id FROM deletions"
         )}
@@ -148,28 +150,27 @@ def create_app():
             # One local processor per directory. The kernel releases this lock after an interruption.
             with (root / "worker.lock").open("a") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)
-                failed_deletions = set()
                 while True:
                     with worker_guard, connect() as db:
-                        deletions = [run for (run,) in db.execute("SELECT id FROM deletions")
-                                     if run not in failed_deletions]
+                        deletions = db.execute("SELECT id FROM deletions WHERE failed = 0").fetchall()
                         job = db.execute(
                             "SELECT id, created, title, data FROM jobs WHERE error IS NULL ORDER BY rowid LIMIT 1"
                         ).fetchone()
                         if not deletions and not job:
                             worker = None
                             return
-                    for run in deletions:
+                    for (run,) in deletions:
                         folder = uploads / run
                         try:
-                            rmtree(folder)
-                        except FileNotFoundError:
-                            if folder.exists():
-                                failed_deletions.add(run)
-                                continue
+                            try:
+                                rmtree(folder)
+                            except FileNotFoundError:
+                                if folder.exists():
+                                    raise
                         except OSError:
                             app.logger.error("Could not remove report files for %s", run)
-                            failed_deletions.add(run)
+                            with connect(write=True) as db:
+                                db.execute("UPDATE deletions SET failed = 1 WHERE id = ?", (run,))
                             continue
                         with connect(write=True) as db:
                             db.execute("DELETE FROM deletions WHERE id = ?", (run,))
@@ -244,7 +245,8 @@ def create_app():
                 """SELECT id, created, title FROM reports UNION ALL
                    SELECT id, created, title FROM jobs ORDER BY created DESC"""
             ).fetchall()
-        return show(recent_archive=records)
+            deletions = db.execute("SELECT id, failed FROM deletions ORDER BY rowid").fetchall()
+        return show(recent_archive=records, deletions=deletions)
 
     @app.get("/about")
     def about():
@@ -374,9 +376,18 @@ def create_app():
             else:
                 runs = [run]
             ids = [(id_,) for id_ in runs]
-            db.executemany("INSERT INTO deletions VALUES (?)", ids)
+            db.executemany("INSERT INTO deletions (id) VALUES (?)", ids)
             db.executemany("DELETE FROM reports WHERE id = ?", ids)
             db.executemany("DELETE FROM jobs WHERE id = ?", ids)
+        wake_worker()
+        return redirect(url_for("archive"), code=303)
+
+    @app.post("/runs/<run>/retry-delete")
+    def retry_delete(run):
+        same_site()
+        with connect(write=True) as db:
+            if not db.execute("UPDATE deletions SET failed = 0 WHERE id = ? AND failed = 1", (run,)).rowcount:
+                abort(404)
         wake_worker()
         return redirect(url_for("archive"), code=303)
 

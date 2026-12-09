@@ -1,6 +1,6 @@
 import unittest
 
-from hamsaz.review import Page, review
+from hamsaz.review import Page, mark_changes, review
 
 
 class MinimumWarrantyTests(unittest.TestCase):
@@ -63,6 +63,26 @@ class ScopedWarrantyTests(unittest.TestCase):
         )
         self.assertEqual(finding["status"], "نیاز به بررسی")
 
+    def test_explicit_coverage_exclusions_are_not_matches(self):
+        for seller in (
+            "مدل ABC-10 با ۲۴ ماه گارانتی به استثنای قطعات.",
+            "Model ABC-10 has a 24 months warranty excluding parts.",
+        ):
+            with self.subTest(seller=seller):
+                finding, = self.compare(
+                    "مدل ABC-10 با حداقل ۲۴ ماه گارانتی قطعات.", seller, "حداقل مدت گارانتی",
+                )
+                self.assertEqual(finding["status"], "نیاز به بررسی")
+                self.assertEqual(finding["seller"][0].quote, seller)
+
+    def test_wrapped_warranty_keeps_minimum_and_page(self):
+        buyer = "مدل ABC-10 با حداقل ۲۴ ماه\nگارانتی از زمان نصب."
+        seller = "مدل ABC-10 با ۱۲ ماه گارانتی از زمان تحویل."
+        finding, = self.compare(buyer, seller, "حداقل مدت گارانتی")
+        self.assertEqual(finding["status"], "اختلاف در متن")
+        self.assertEqual(finding["buyer"][0].page.number, 3)
+        self.assertEqual(finding["buyer"][0].quote, buyer)
+
     def test_negated_and_conditional_start(self):
         for seller in (
             "مدل ABC-10 گارانتی از زمان نصب ندارد.",
@@ -110,3 +130,51 @@ class AmendmentTests(unittest.TestCase):
         self.assertEqual(start["buyer"][1].page, amendment)
         self.assertEqual(other["status"], "عبارت هم‌خوان")
         self.assertEqual(warning["title"], "اثر اصلاحیه نامعلوم")
+
+    def test_amendment_signature_does_not_hide_shortfall(self):
+        amendment = Page(2, 1, "اصلاح بند ۱: حداقل ۲۴ ماه از زمان نصب.\nواحد تدارکات")
+        findings = review(self.buyer, self.seller, amendments=[amendment])
+        self.assertEqual([row["status"] for row in findings],
+                         ["عبارت هم‌خوان", "اختلاف در متن", "عبارت هم‌خوان"])
+        self.assertEqual(findings[1]["buyer"][0].page, amendment)
+
+
+class AttachmentTests(unittest.TestCase):
+    def test_each_attachment_in_one_requirement_has_its_own_result(self):
+        for sentence in ("پیوست «الف» و پیوست «ب» الزامی است.", "پیوست «الف» و «ب» الزامی است."):
+            with self.subTest(sentence=sentence):
+                rows = review([Page(0, 3, sentence)], [], seller_files=[(1, "الف.pdf")])
+                self.assertEqual([row["status"] for row in rows], ["عبارت پیدا شد", "پیوست پیدا نشد"])
+                self.assertIn("«ب»", rows[1]["detail"])
+                self.assertEqual(rows[1]["buyer"][0].page.number, 3)
+
+    def test_optional_attachment_is_not_required_by_a_separate_obligation(self):
+        buyer = Page(0, 1, "پیوست «الف» اختیاری است و گواهی ب باید پس از عقد قرارداد تحویل شود.")
+        row, = review([buyer], [])
+        self.assertEqual(row["title"], "مرحلهٔ تحویل مدرک")
+
+    def test_filename_only_and_pdf_heading_are_distinct(self):
+        buyer = [Page(0, 1, "پیوست «گواهی الف» الزامی است.")]
+        filename, = review(buyer, [Page(1, 1, "محتوای نامربوط")], seller_files=[(1, "گواهی الف.pdf")])
+        heading, = review(buyer, [Page(1, 2, "پیوست «گواهی الف»")], seller_files=[(1, "offer.pdf")])
+        self.assertIn("فقط با نام فایل", filename["detail"])
+        self.assertEqual(filename["seller"][0].page.number, 0)
+        self.assertIn("عنوان داخل PDF", heading["detail"])
+        self.assertEqual(heading["seller"][0].page.number, 2)
+
+    def test_duplicate_clause_numbers_track_each_attachment(self):
+        buyer = [Page(0, 1, "بند ۱: پیوست «الف» الزامی است."),
+                 Page(1, 1, "بند ۱: پیوست «ب» الزامی است.")]
+        before = review(buyer, [])
+        after = review(buyer, [], seller_files=[(2, "الف.pdf")])
+        mark_changes(after, before)
+        self.assertEqual([row["change"] for row in after], ["رفع‌شده", "باز"])
+        self.assertNotEqual(after[0]["key"], after[1]["key"])
+
+    def test_existing_reports_keep_unambiguous_history_after_upgrade(self):
+        buyer = [Page(0, 1, "بند ۱: پیوست «الف» الزامی است.")]
+        before = review(buyer, [])
+        before[0]["key"] = before[0]["key"][:4]
+        after = review(buyer, [], seller_files=[(1, "الف.pdf")])
+        mark_changes(after, before)
+        self.assertEqual(after[0]["change"], "رفع‌شده")

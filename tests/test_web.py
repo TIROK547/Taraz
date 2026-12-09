@@ -116,6 +116,59 @@ class ReviewWorkflowTests(unittest.TestCase):
             time.sleep(.02)
         self.assertEqual(list((self.root / "runs").iterdir()), [])
 
+    def test_failed_pdf_deletion_stays_visible_and_can_be_retried(self):
+        path = self.upload(
+            "/review",
+            buyer=[("buyer.pdf", pdf("Model ABC-10 warranty from installation."))],
+            seller=[("seller.pdf", pdf("Model ABC-10 warranty from delivery."))],
+        )
+        self.wait(path)
+        folder = self.root / "runs" / path.rsplit("/", 1)[1]
+        with patch("hamsaz.web.rmtree", side_effect=PermissionError("test denial")):
+            response = self.client.post(f"{path}/delete", data={"confirm": "on"})
+            self.assertEqual(response.status_code, 303)
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                archive = self.client.get(response.location).get_data(as_text=True)
+                if f"{path}/retry-delete" in archive:
+                    break
+                time.sleep(.02)
+            self.assertIn("حذف فایل‌های بررسی ناموفق بود", archive)
+            self.assertIn(f"{path}/retry-delete", archive)
+            self.assertTrue((folder / "0.pdf").is_file())
+            self.assertEqual(self.client.get(path).status_code, 404)
+
+        self.client = create_app().test_client()
+        self.assertIn(f"{path}/retry-delete", self.client.get("/archive").get_data(as_text=True))
+        self.assertEqual(self.client.post(f"{path}/retry-delete").status_code, 303)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            archive = self.client.get("/archive").get_data(as_text=True)
+            if folder.name not in archive:
+                break
+            time.sleep(.02)
+        self.assertNotIn(folder.name, archive)
+        self.assertFalse(folder.exists())
+
+    def test_upgrades_existing_deletion_queue(self):
+        run = "review-legacy-delete"
+        folder = self.root / "runs" / run
+        folder.mkdir()
+        (folder / "0.pdf").write_bytes(pdf("Saved document"))
+        with closing(sqlite3.connect(self.root / "reports.sqlite3")) as db, db:
+            db.execute("DROP TABLE deletions")
+            db.execute("CREATE TABLE deletions (id TEXT PRIMARY KEY)")
+            db.execute("INSERT INTO deletions VALUES (?)", (run,))
+        self.client = create_app().test_client()
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            archive = self.client.get("/archive").get_data(as_text=True)
+            if run not in archive:
+                break
+            time.sleep(.02)
+        self.assertNotIn(run, archive)
+        self.assertFalse(folder.exists())
+
     def test_invalid_files_and_page_limit(self):
         self.assertEqual(self.client.post("/review", data={
             "buyer": (BytesIO(b"invalid"), "bad.pdf"),

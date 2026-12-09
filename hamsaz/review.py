@@ -74,8 +74,9 @@ MIN_MONTHS = re.compile(MINIMUM + r"\s*" + MONTH.pattern)
 QUALIFIER = re.compile(
     r"حداکثر|تا سقف|\bتا\b|\bیا\b|در صورت|چنانچه|\bاگر\b|مشروط|"
     r"حدود|کمتر از|بیشتر از|نیست|ندارد|نمی\s*\w+|نباشد|نباید|عدم|بدون|فاقد|"
+    r"استثنا(?:ی)?|مستثن[ای]|به جز|بجز|خارج از پوشش|"
     r"\b(?:no|not|never|if|or|except|unless|conditional|without|cannot)\b|n't\b|"
-    r"up to|less than|more than|\d\s*[-–/.,٫]\s*\d"
+    r"up to|less than|more than|\bexclud(?:e[sd]?|ing)\b|\d\s*[-–/.,٫]\s*\d"
 )
 START_EVENTS = {
     "نصب": r"از\s+(?:(?:زمان|تاریخ|روز)\s+)?نصب\b|from\s+(?:the\s+)?(?:date\s+of\s+)?installation",
@@ -83,8 +84,12 @@ START_EVENTS = {
     "تاریخ ساخت": r"از\s+(?:زمان|تاریخ|روز)\s+ساخت|from\s+(?:the\s+)?manufacture date",
 }
 ATTACHMENT = re.compile(r"\b(?:پیوست|ضمیمه|attachment)\s*[:：]?\s*(?:«([^»]+)»|\"([^\"]+)\"|([\w.-]+\.pdf)\b)")
+ATTACHMENT_CONTINUATION = re.compile(r"\s*(?:،|,|\bو\b|\band\b)\s*(?:«([^»]+)»|\"([^\"]+)\")")
 REQUIRED = re.compile(r"الزامی|ضروری|باید|ارائه شود|تحویل شود|\b(?:required|must|shall)\b")
+OPTIONAL = re.compile(r"اختیاری|الزامی نیست|ضروری نیست|\b(?:optional|not required)\b")
 DOCUMENT = re.compile(r"\b(?:مدرک|گواهی|مستندات|certificate|document)\b")
+DOCUMENT_SUBJECT = rf"(?:(?:اصل|the)\s+)?{DOCUMENT.pattern}"
+DOCUMENT_BOUNDARY = re.compile(rf"\s+(?:و|and)\s+(?=(?:پیوست|ضمیمه|attachment)\b|{DOCUMENT_SUBJECT})")
 DELIVERY = re.compile(
     r"\b(?:پس از (?:عقد|امضای) قرارداد|بعد از (?:عقد|امضای) قرارداد|"
     r"هنگام (?:تحویل|نصب)|در مرحله (?:تحویل|نصب|عقد قرارداد)|"
@@ -115,9 +120,25 @@ def normalize(text):
 
 def clauses(pages):
     for page in pages:
-        for passage in re.split(r"[\n\r]+|(?<=[.!؟؛;])\s+", page.text):
-            if passage.strip():
-                yield Clause(Evidence(page, passage.strip()), normalize(passage))
+        lines = []
+        for line in page.text.splitlines():
+            left = normalize(lines[-1]) if lines else ""
+            right = normalize(line)
+            # shortcut: join explicit warranty continuations within a page, until PDF layout is available.
+            continues = (
+                re.search(rf"{AMOUNT}$", left)
+                and re.match(WARRANTY, right)
+                or re.search(rf"{WARRANTY}$", left)
+                and re.match(rf"(?:به مدت\s+|{MINIMUM}\s*)?{AMOUNT}|از\s+|from\s+", right)
+            )
+            if continues:
+                lines[-1] += "\n" + line
+            else:
+                lines.append(line)
+        for line in lines:
+            for passage in re.split(r"(?<=[.!؟؛;])\s+", line.strip()):
+                if passage:
+                    yield Clause(Evidence(page, passage), normalize(passage))
 
 
 def warranty_text(text):
@@ -155,9 +176,13 @@ def warranty_event(text, shorthand=False):
     return None
 
 
-def attachment_name(text):
-    match = ATTACHMENT.search(text)
-    return next((part.strip() for part in match.groups() if part), "") if match else ""
+def attachment_names(text):
+    for match in ATTACHMENT.finditer(text):
+        yield next(part.strip() for part in match.groups() if part)
+        end = match.end()
+        while continuation := ATTACHMENT_CONTINUATION.match(text, end):
+            yield next(part.strip() for part in continuation.groups() if part)
+            end = continuation.end()
 
 
 def requirements(clause, amendment=False):
@@ -178,18 +203,32 @@ def requirements(clause, amendment=False):
                 yield "minimum", None
         if any(re.search(p, text) for p in START_EVENTS.values()):
             yield "start", warranty_event(warranty_text(text), shorthand=amendment)
-    if REQUIRED.search(text) and not QUALIFIER.search(warranty_text(text)):
-        if name := attachment_name(text):
-            yield "attachment", name
-        if DOCUMENT.search(text) and (stages := set(DELIVERY.findall(text))):
-            yield "delivery", next(iter(stages)) if len(stages) == 1 else None
+    pending = []
+    for part in DOCUMENT_BOUNDARY.split(text):
+        if re.match(DOCUMENT_SUBJECT, part):
+            pending.clear()
+        pending.extend(attachment_names(part))
+        if OPTIONAL.search(part) or QUALIFIER.search(warranty_text(part)):
+            pending.clear()
+        elif REQUIRED.search(part):
+            for name in pending:
+                yield "attachment", name
+            pending.clear()
+            if DOCUMENT.search(part) and (stages := set(DELIVERY.findall(part))):
+                yield "delivery", next(iter(stages)) if len(stages) == 1 else None
 
 
-def finding(kind, clause, status, detail, seller=(), source=None):
+def controls_for(clause, amendment=False):
+    return {(kind, attachment_key(value) if kind == "attachment" else ""): (value, clause)
+            for kind, value in requirements(clause, amendment)}
+
+
+def finding(kind, clause, status, detail, seller=(), source=None, subject=""):
     models, coverage = clause.scope
     buyer = [clause.evidence] if not source or source == clause else [source.evidence, clause.evidence]
     return {
-        "key": [kind, clause.reference or clause.text, list(models), list(coverage)],
+        "key": [kind, clause.reference or clause.text, list(models), list(coverage),
+                clause.evidence.page.file, clause.evidence.page.number, clause.text, subject],
         "title": CHECK_TITLES[kind],
         "status": status, "detail": detail,
         "buyer": buyer, "seller": list(seller),
@@ -240,7 +279,7 @@ def attachment_evidence(name, seller_pages, seller_files):
     for page in seller_pages:
         heading = next((line.strip() for line in page.text.splitlines() if line.strip()), "")
         label = normalize(heading)
-        if ATTACHMENT.fullmatch(label) and attachment_key(attachment_name(label)) == wanted:
+        if ATTACHMENT.fullmatch(label) and any(attachment_key(name) == wanted for name in attachment_names(label)):
             declared.setdefault(page.file, Evidence(page, heading))
     for file, filename in seller_files:
         if attachment_key(normalize(filename)) == wanted:
@@ -254,29 +293,36 @@ def review(buyer_pages, seller_pages, *, seller_files=(), amendments=()):
     seller_pages = list(seller_pages)
     seller = list(clauses(seller_pages))
     warranties = [clause for clause in seller if re.search(WARRANTY, clause.text)]
-    controls = [{kind: (value, clause) for kind, value in requirements(clause)} for clause in buyer]
+    controls = [controls_for(clause) for clause in buyer]
     ambiguous = []
     for amendment in clauses(amendments):
         targets = [i for i, original in enumerate(buyer) if controls[i] and amendment.reference
                    and original.reference == amendment.reference]
-        changed = dict(requirements(amendment, amendment=True))
+        changed = controls_for(amendment, amendment=True)
         amended_models, amended_coverage = amendment.scope
         if len(targets) == 1 and REPLACEMENT.match(amendment.text) and changed:
             index = targets[0]
             models, coverage = buyer[index].scope
             if (not amended_models or amended_models == models) and (not amended_coverage or amended_coverage == coverage):
-                if all(value is not None for value in changed.values()):
-                    controls[index].update({kind: (value, amendment) for kind, value in changed.items()})
+                if all(value is not None for value, _ in changed.values()):
+                    if any(kind == "attachment" for kind, _ in changed):
+                        controls[index] = {key: value for key, value in controls[index].items()
+                                           if key[0] != "attachment"}
+                    controls[index].update(changed)
                     continue
+        if not (amendment.reference or changed or re.search(WARRANTY, amendment.text)
+                or ATTACHMENT.search(amendment.text) or DELIVERY.search(amendment.text)
+                or re.search(r"تغییر|اصلاحیه|جایگزین|\b(?:amended|updated|replaced|changed)\b", amendment.text)):
+            continue
         # An unknown reference can affect any clause. An explicit reference limits the uncertainty.
         ambiguous.append((amendment, targets))
 
     findings = []
     for index, clause in enumerate(buyer):
-        for kind, (value, source) in controls[index].items():
+        for (kind, subject), (value, source) in controls[index].items():
             uncertainty = [item.evidence for item, targets in ambiguous if not targets or index in targets]
             if uncertainty:
-                row = finding(kind, clause, REVIEW, "اثر اصلاحیه بر این بند روشن نیست.", source=source)
+                row = finding(kind, clause, REVIEW, "اثر اصلاحیه بر این بند روشن نیست.", source=source, subject=subject)
                 row["buyer"].extend(uncertainty)
             elif kind == "delivery" and value is None:
                 row = finding(kind, clause, REVIEW, "موعد تحویل مدرک در این بند روشن نیست.", source=source)
@@ -285,9 +331,13 @@ def review(buyer_pages, seller_pages, *, seller_files=(), amendments=()):
             elif kind == "attachment":
                 matches = attachment_evidence(value, seller_pages, seller_files)
                 status = FOUND if matches else MISSING
-                detail = (f"پیوست «{value}» در نسخهٔ جاری پیدا شد." if matches
-                          else f"پیوست «{value}» در فهرست فایل‌ها یا عنوان پیوست‌ها پیدا نشد. بستهٔ پیشنهاد را بررسی کنید.")
-                row = finding(kind, clause, status, detail, matches, source)
+                if any(item.quote for item in matches):
+                    detail = f"پیوست «{value}» با عنوان داخل PDF تطبیق دارد."
+                elif matches:
+                    detail = f"پیوست «{value}» فقط با نام فایل تطبیق دارد. محتوای فایل را بررسی کنید."
+                else:
+                    detail = f"پیوست «{value}» در فهرست فایل‌ها یا عنوان پیوست‌ها پیدا نشد. بستهٔ پیشنهاد را بررسی کنید."
+                row = finding(kind, clause, status, detail, matches, source, subject)
             else:
                 status, detail, evidence = compare_warranty(kind, value, clause, warranties)
                 if kind == "minimum" and status == DIFFERENCE:
@@ -312,9 +362,13 @@ def mark_changes(findings, previous):
     counts = Counter(map(identity, findings))
     prior_counts = Counter(map(identity, previous))
     prior = {identity(row): row for row in previous}
+    legacy_counts = Counter(repr(row["key"][:4]) for row in findings)
     for row in findings:
         key = identity(row)
+        legacy = repr(row["key"][:4])
         before = prior.get(key, {})
+        if not before and legacy_counts[legacy] == prior_counts[legacy] == 1:
+            before = prior[legacy]
         if counts[key] != 1 or prior_counts[key] > 1:
             continue
         if row["status"] in OPEN_STATUSES:
