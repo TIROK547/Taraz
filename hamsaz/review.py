@@ -39,8 +39,8 @@ class Clause:
 
 WARRANTY = (
     r"\b(?:گارانتی|warranty|guarantee|"
-    r"ضمانت(?!\s+نامه\s+بانکی)|"
-    r"تضمین(?!\s+(?:فوق|شرکت در|اجرای تعهدات|حسن انجام)))\b"
+    r"ضمانت(?!\s*نامه)|"
+    r"(?<!استرداد )تضمین(?!\s+(?:فوق|شرکت در|(?:انجام|اجرای) تعهدات|حسن انجام|پیش\s*پرداخت)))\b"
 )
 MODEL = re.compile(r"\b(?:مدل|model)(?:\s*[:：]\s*|\s+)([a-z0-9]+(?:[-_/][a-z0-9]+)*)\b")
 PART_CODE = re.compile(r"\b[a-z]+-\d+[a-z0-9]*(?:[-_/][a-z0-9]+)*\b")
@@ -66,7 +66,8 @@ DECLARATION = re.compile(
     r"(?:الزامی|اعلام شود|ذکر شود|باید)|"
     r"(?:must|shall)\s+(?:state|declare)\s+(?:the\s+)?warranty duration"
 )
-AMOUNT = r"\d+\s*(?:ماه(?:ه)?|سال(?:ه)?|months?|years?)\b"
+TIME_UNIT = r"(?:ماه(?:ه)?|سال(?:ه)?|months?|years?)\b"
+AMOUNT = rf"\d+\s*{TIME_UNIT}"
 DURATION = re.compile(r"(?<!\w)" + AMOUNT)
 MONTH = re.compile(r"(\d+)\s*(?:ماه(?:ه)?|months?)\b")
 MINIMUM = r"(?:حداقل|دست\s*کم|at least|minimum(?: of)?)"
@@ -74,7 +75,7 @@ MIN_MONTHS = re.compile(MINIMUM + r"\s*" + MONTH.pattern)
 QUALIFIER = re.compile(
     r"حداکثر|تا سقف|\bتا\b|\bیا\b|در صورت|چنانچه|\bاگر\b|مشروط|"
     r"حدود|کمتر از|بیشتر از|نیست|ندارد|نمی\s*\w+|نباشد|نباید|عدم|بدون|فاقد|"
-    r"استثنا(?:ی)?|مستثن[ای]|به جز|بجز|خارج از پوشش|"
+    r"استثنا(?:ی)?|مستثن[ای]|به جز|بجز|غیر از|خارج از پوشش|"
     r"\b(?:no|not|never|if|or|except|unless|conditional|without|cannot)\b|n't\b|"
     r"up to|less than|more than|\bexclud(?:e[sd]?|ing)\b|\d\s*[-–/.,٫]\s*\d"
 )
@@ -85,7 +86,16 @@ START_EVENTS = {
 }
 ATTACHMENT = re.compile(r"\b(?:پیوست|ضمیمه|attachment)\s*[:：]?\s*(?:«([^»]+)»|\"([^\"]+)\"|([\w.-]+\.pdf)\b)")
 ATTACHMENT_CONTINUATION = re.compile(r"\s*(?:،|,|\bو\b|\band\b)\s*(?:«([^»]+)»|\"([^\"]+)\")")
+NUMBER_WORDS = {word: str(number) for number, word in enumerate(
+    ("یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده"), 1
+)}
+ATTACHMENT_NUMBER = rf"(?:\d+|{'|'.join(NUMBER_WORDS)})\b"
+NUMBERED_ATTACHMENT = re.compile(
+    rf"\b(?:پیوست|ضمیمه)(?:\s*های)?\s*(?:شماره\s*)?({ATTACHMENT_NUMBER})"
+)
+NUMBERED_CONTINUATION = re.compile(rf"\s*(?:،|,|\bو\b)\s*({ATTACHMENT_NUMBER})")
 REQUIRED = re.compile(r"الزامی|ضروری|باید|ارائه شود|تحویل شود|\b(?:required|must|shall)\b")
+SIGNED_ATTACHMENT = re.compile(r"(?:همگی\s+)?ممهور به مهر.+(?:ممضی|امضا).+باشد")
 OPTIONAL = re.compile(r"اختیاری|الزامی نیست|ضروری نیست|\b(?:optional|not required)\b")
 DOCUMENT = re.compile(r"\b(?:مدرک|گواهی|مستندات|certificate|document)\b")
 DOCUMENT_SUBJECT = rf"(?:(?:اصل|the)\s+)?{DOCUMENT.pattern}"
@@ -95,6 +105,7 @@ DELIVERY = re.compile(
     r"هنگام (?:تحویل|نصب)|در مرحله (?:تحویل|نصب|عقد قرارداد)|"
     r"همراه (?:پیشنهاد|کالا)|(?:after|upon) (?:contract signing|delivery|installation)|with the bid)\b"
 )
+AMENDMENT_HEADING = re.compile(r"(?:اصلاحیه(?:\s*شماره)?|amendment(?:\s+no\.?)?)\s*[:#]?\s*\d+[.:]?")
 
 CHECK_TITLES = {
     "declaration": "اعلام مدت گارانتی",
@@ -130,6 +141,8 @@ def clauses(pages):
                 and re.match(WARRANTY, right)
                 or re.search(rf"{WARRANTY}$", left)
                 and re.match(rf"(?:به مدت\s+|{MINIMUM}\s*)?{AMOUNT}|از\s+|from\s+", right)
+                or re.search(rf"(?:{MINIMUM}|مدت)\s*\d+$", left)
+                and re.match(TIME_UNIT, right)
             )
             if continues:
                 lines[-1] += "\n" + line
@@ -169,7 +182,7 @@ def warranty_event(text, shorthand=False):
     source = rf"{WARRANTY}(?:\s+(?:بدنه|قطعات|کامل|parts|housing))?(?:\s+(?:به مدت\s+)?(?:{MINIMUM}\s*)?{AMOUNT})?"
     if re.search(rf"{source}\s*(?:محاسبه می شود\s+|starts?\s+|begins?\s+)?(?:{event_pattern})", text):
         return event
-    if re.search(rf"(?:{event_pattern})\s+(?:ضمانت|تضمین)\s+می\s+(?:شود|نماید|کند)", text):
+    if re.search(rf"(?:{event_pattern})\s+(?:ضمانت|تضمین)\s+(?:می\s+)?(?:شود|نماید|کند)", text):
         return event
     if shorthand and re.search(rf"(?:{MINIMUM}\s*)?{AMOUNT}\s+(?:{event_pattern})", text):
         return event
@@ -182,6 +195,13 @@ def attachment_names(text):
         end = match.end()
         while continuation := ATTACHMENT_CONTINUATION.match(text, end):
             yield next(part.strip() for part in continuation.groups() if part)
+            end = continuation.end()
+    for match in NUMBERED_ATTACHMENT.finditer(text):
+        yield "شماره " + NUMBER_WORDS.get(match[1], match[1])
+        end = match.end()
+        while continuation := NUMBERED_CONTINUATION.match(text, end):
+            number = continuation[1]
+            yield "شماره " + NUMBER_WORDS.get(number, number)
             end = continuation.end()
 
 
@@ -210,7 +230,7 @@ def requirements(clause, amendment=False):
         pending.extend(attachment_names(part))
         if OPTIONAL.search(part) or QUALIFIER.search(warranty_text(part)):
             pending.clear()
-        elif REQUIRED.search(part):
+        elif REQUIRED.search(part) or (NUMBERED_ATTACHMENT.search(part) and SIGNED_ATTACHMENT.search(part)):
             for name in pending:
                 yield "attachment", name
             pending.clear()
@@ -270,6 +290,8 @@ def compare_warranty(kind, expected, clause, seller):
 
 def attachment_key(name):
     stem = PurePath(name.replace("\\", "/")).name.removesuffix(".pdf")
+    if match := NUMBERED_ATTACHMENT.fullmatch(stem):
+        return "شماره" + NUMBER_WORDS.get(match[1], match[1])
     return re.sub(r"[\s_-]+", "", stem)
 
 
@@ -279,7 +301,9 @@ def attachment_evidence(name, seller_pages, seller_files):
     for page in seller_pages:
         heading = next((line.strip() for line in page.text.splitlines() if line.strip()), "")
         label = normalize(heading)
-        if ATTACHMENT.fullmatch(label) and any(attachment_key(name) == wanted for name in attachment_names(label)):
+        if (ATTACHMENT.fullmatch(label) or NUMBERED_ATTACHMENT.match(label)) and any(
+            attachment_key(name) == wanted for name in attachment_names(label)
+        ):
             declared.setdefault(page.file, Evidence(page, heading))
     for file, filename in seller_files:
         if attachment_key(normalize(filename)) == wanted:
@@ -295,7 +319,13 @@ def review(buyer_pages, seller_pages, *, seller_files=(), amendments=()):
     warranties = [clause for clause in seller if re.search(WARRANTY, clause.text)]
     controls = [controls_for(clause) for clause in buyer]
     ambiguous = []
+    headings = {}
+    amendment_files = set()
     for amendment in clauses(amendments):
+        file = amendment.evidence.page.file
+        if AMENDMENT_HEADING.fullmatch(amendment.text):
+            headings.setdefault(file, amendment)
+            continue
         targets = [i for i, original in enumerate(buyer) if controls[i] and amendment.reference
                    and original.reference == amendment.reference]
         changed = controls_for(amendment, amendment=True)
@@ -305,17 +335,21 @@ def review(buyer_pages, seller_pages, *, seller_files=(), amendments=()):
             models, coverage = buyer[index].scope
             if (not amended_models or amended_models == models) and (not amended_coverage or amended_coverage == coverage):
                 if all(value is not None for value, _ in changed.values()):
+                    amendment_files.add(file)
                     if any(kind == "attachment" for kind, _ in changed):
                         controls[index] = {key: value for key, value in controls[index].items()
                                            if key[0] != "attachment"}
                     controls[index].update(changed)
                     continue
         if not (amendment.reference or changed or re.search(WARRANTY, amendment.text)
-                or ATTACHMENT.search(amendment.text) or DELIVERY.search(amendment.text)
+                or ATTACHMENT.search(amendment.text) or NUMBERED_ATTACHMENT.search(amendment.text)
+                or DELIVERY.search(amendment.text)
                 or re.search(r"تغییر|اصلاحیه|جایگزین|\b(?:amended|updated|replaced|changed)\b", amendment.text)):
             continue
         # An unknown reference can affect any clause. An explicit reference limits the uncertainty.
+        amendment_files.add(file)
         ambiguous.append((amendment, targets))
+    ambiguous.extend((heading, []) for file, heading in headings.items() if file not in amendment_files)
 
     findings = []
     for index, clause in enumerate(buyer):

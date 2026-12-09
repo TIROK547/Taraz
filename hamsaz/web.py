@@ -92,7 +92,7 @@ def analyze(folder, data, previous):
     priority = {DIFFERENCE: 0, MISSING: 0, REVIEW: 1}
     findings.sort(key=lambda finding: priority.get(finding["status"], 2))
     return {**data, "page_count": count, "unreadable": unreadable, "findings": findings,
-            "rules_version": 2}
+            "rules_version": 3}
 
 
 def create_app():

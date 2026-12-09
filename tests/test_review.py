@@ -66,6 +66,7 @@ class ScopedWarrantyTests(unittest.TestCase):
     def test_explicit_coverage_exclusions_are_not_matches(self):
         for seller in (
             "مدل ABC-10 با ۲۴ ماه گارانتی به استثنای قطعات.",
+            "مدل ABC-10 با ۲۴ ماه گارانتی غیر از قطعات.",
             "Model ABC-10 has a 24 months warranty excluding parts.",
         ):
             with self.subTest(seller=seller):
@@ -76,12 +77,28 @@ class ScopedWarrantyTests(unittest.TestCase):
                 self.assertEqual(finding["seller"][0].quote, seller)
 
     def test_wrapped_warranty_keeps_minimum_and_page(self):
-        buyer = "مدل ABC-10 با حداقل ۲۴ ماه\nگارانتی از زمان نصب."
         seller = "مدل ABC-10 با ۱۲ ماه گارانتی از زمان تحویل."
-        finding, = self.compare(buyer, seller, "حداقل مدت گارانتی")
-        self.assertEqual(finding["status"], "اختلاف در متن")
-        self.assertEqual(finding["buyer"][0].page.number, 3)
-        self.assertEqual(finding["buyer"][0].quote, buyer)
+        for buyer in (
+            "مدل ABC-10 با حداقل ۲۴ ماه\nگارانتی از زمان نصب.",
+            "مدل ABC-10 با حداقل ۲۴\nماه گارانتی از زمان نصب.",
+        ):
+            with self.subTest(buyer=buyer):
+                finding, = self.compare(buyer, seller, "حداقل مدت گارانتی")
+                self.assertEqual(finding["status"], "اختلاف در متن")
+                self.assertEqual(finding["buyer"][0].page.number, 3)
+                self.assertEqual(finding["buyer"][0].quote, buyer)
+
+    def test_financial_guarantees_are_not_product_warranties(self):
+        for text in (
+            "تضمین انجام تعهدات پس از تحویل کامل اقلام مسترد می گردد.",
+            "تضمین پیشپرداخت پس از تحویل کامل کالا مسترد می شود.",
+            "استرداد تضمین مانع مطالبه خساراتی که پس از تحویل کشف شده نیست.",
+            "ضمانت نامه بانکی از زمان تحویل آزاد می شود.",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(review([Page(0, 9, text)], []), [])
+        row, = review([Page(0, 9, "مدت ۱۲ (دوازده) ماه از زمان تحویل ضمانت نماید.")], [])
+        self.assertEqual(row["title"], "زمان شروع گارانتی")
 
     def test_negated_and_conditional_start(self):
         for seller in (
@@ -132,14 +149,33 @@ class AmendmentTests(unittest.TestCase):
         self.assertEqual(warning["title"], "اثر اصلاحیه نامعلوم")
 
     def test_amendment_signature_does_not_hide_shortfall(self):
-        amendment = Page(2, 1, "اصلاح بند ۱: حداقل ۲۴ ماه از زمان نصب.\nواحد تدارکات")
-        findings = review(self.buyer, self.seller, amendments=[amendment])
-        self.assertEqual([row["status"] for row in findings],
-                         ["عبارت هم‌خوان", "اختلاف در متن", "عبارت هم‌خوان"])
-        self.assertEqual(findings[1]["buyer"][0].page, amendment)
+        for heading in ("", "اصلاحیه شماره ۱\n"):
+            with self.subTest(heading=heading):
+                amendment = Page(2, 1, heading + "اصلاح بند ۱: حداقل ۲۴ ماه از زمان نصب.\nواحد تدارکات")
+                findings = review(self.buyer, self.seller, amendments=[amendment])
+                self.assertEqual([row["status"] for row in findings],
+                                 ["عبارت هم‌خوان", "اختلاف در متن", "عبارت هم‌خوان"])
+                self.assertEqual(findings[1]["buyer"][0].page, amendment)
+
+    def test_amendment_heading_without_terms_still_needs_review(self):
+        amendment = Page(2, 1, "اصلاحیه شماره ۱\nواحد تدارکات")
+        rows = review(self.buyer, self.seller, amendments=[amendment])
+        self.assertTrue(all(row["status"] == "نیاز به بررسی" for row in rows))
+        self.assertEqual(rows[-1]["title"], "اثر اصلاحیه نامعلوم")
 
 
 class AttachmentTests(unittest.TestCase):
+    def test_numbered_attachments_match_individually(self):
+        buyer = Page(0, 4, "پیشنویس قرارداد (پیوستهای یک، دو، سه و هفت) که همگی ممهور "
+                           "به مهر شرکت و ممضی به امضای مجاز و تعهدآور باشد.")
+        heading = Page(1, 2, "پیوست شمارۀ دو (شرایط اختصاصی مناقصه)")
+        rows = review([buyer], [heading], seller_files=[(2, "پیوست شماره ۷.pdf")])
+        self.assertEqual([row["status"] for row in rows],
+                         ["پیوست پیدا نشد", "عبارت پیدا شد", "پیوست پیدا نشد", "عبارت پیدا شد"])
+        self.assertEqual(rows[1]["seller"][0].page, heading)
+        self.assertIn("فقط با نام فایل", rows[3]["detail"])
+        self.assertEqual(review([Page(0, 1, "فهرست: پیوست شمارۀ یک (شرایط عمومی)")], []), [])
+
     def test_each_attachment_in_one_requirement_has_its_own_result(self):
         for sentence in ("پیوست «الف» و پیوست «ب» الزامی است.", "پیوست «الف» و «ب» الزامی است."):
             with self.subTest(sentence=sentence):
