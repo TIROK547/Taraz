@@ -71,8 +71,9 @@ main { padding-bottom: 4rem; }
 nav { flex-basis: 100%; flex-wrap: wrap; gap: .375rem; }
 nav a { display: grid; align-items: center; min-height: 44px; padding-inline: .55rem; border-radius: .5rem; color: var(--header-ink); font-size: .875rem; text-decoration: none; }
 nav a:hover, nav a[aria-current="page"] { color: var(--header-ink); background: var(--header-hover); }
-.theme-toggle { margin-inline-start: auto; inline-size: 44px; padding: 0; color: var(--header-ink); background: transparent; border-color: #6984a6; font: 1.4rem/1 sans-serif; }
+.theme-toggle { margin-inline-start: auto; inline-size: 44px; padding: 0; color: var(--header-ink); background: transparent; border-color: #6984a6; }
 html.enhanced .theme-toggle { display: inline-grid; place-items: center; }
+.theme-toggle svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .theme-sun, .theme-toggle[aria-pressed="true"] .theme-moon { display: none; }
 .theme-toggle[aria-pressed="true"] .theme-sun { display: inline; }
 .theme-toggle:hover, .theme-toggle[aria-pressed="true"] { background: var(--header-hover); }
@@ -253,4 +254,17 @@ blockquote[dir=auto] { text-align: start; }
 
 @media (min-width: 731px) {
   .archive-layout { grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); }
+}
+
+
+.case-versions { margin-block-start: 1.5rem; }
+.version-history { list-style: none; margin-block: .8rem 0; padding: 0; max-block-size: 15rem; overflow-y: auto; }
+.version-history li + li { margin-block-start: .45rem; }
+.version-history .record { justify-content: space-between; border: 1px solid var(--line); border-radius: .55rem; }
+.version-history .record[aria-current="page"] { border-color: var(--accent); }
+.version-upload { border-top: 1px solid var(--line); margin-block-start: 1rem; padding-block-start: 1rem; }
+.version-forms > form { display: flex; flex-direction: column; align-items: start; gap: .45rem; min-width: 0; padding: .8rem; border: 1px solid var(--line); border-radius: .6rem; }
+.version-forms .file-row { align-self: stretch; margin: 0; }
+@media print {
+  .case-versions { display: none; }
 }

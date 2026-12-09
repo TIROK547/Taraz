@@ -342,7 +342,7 @@ def create_app():
                 rmtree(run, ignore_errors=True)
             raise
         wake_worker()
-        return redirect(url_for("report_page", run=run.name), code=303)
+        return redirect(url_for("report_page", run=run.name, progress=request.args.get("progress")), code=303)
 
     @app.get("/runs/<run>")
     def report_page(run):
@@ -353,6 +353,8 @@ def create_app():
                 versions = history(db, report.get("case_id", run))
             else:
                 job = db.execute("SELECT title, error FROM jobs WHERE id = ?", (run,)).fetchone()
+        if request.method == "GET" and request.args.get("progress") == "1" and (row or job):
+            return show(title=(row or job)[0], run=run, pending=True), 202
         if row:
             return show(title=row[0], created=row[1], run=run, versions=versions, **report)
         if job:
@@ -378,7 +380,7 @@ def create_app():
                     abort(409)
                 db.execute("UPDATE jobs SET error = NULL WHERE id = ?", (run,))
         wake_worker()
-        return redirect(url_for("report_page", run=run), code=303)
+        return redirect(url_for("report_page", run=run, progress=request.args.get("progress")), code=303)
 
     @app.post("/runs/<run>/delete")
     def delete(run):

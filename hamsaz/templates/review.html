@@ -161,23 +161,41 @@
     {% else %}<p class="notice">در اسناد خریدار شرط روشنی برای بررسی پیدا نشد.</p>{% endfor %}
   </section>
   <details class="register"><summary>فایل‌های این بررسی ({{ files|length|fa }})</summary><ul>{% for name in files %}<li>{{ {'buyer': 'خریدار', 'seller': 'فروشنده', 'amendment': 'اصلاحیهٔ خریدار'}[roles[loop.index0]] }} · <a href="{{ url_for('pdf', run=run, file_id=loop.index0) }}"><bdi>{{ name }}</bdi></a></li>{% endfor %}</ul></details>
-  <section class="register">
-    <h2>نسخه‌های پرونده</h2>
-    {% for id, date, name in versions %}
-    <a class="record" href="{{ url_for('report_page', run=id) }}"{% if run == id %} aria-current="page"{% endif %}>بررسی {{ loop.revindex|fa }}<time datetime="{{ date }}">{{ date[:16]|replace('T',' ')|fa }}</time></a>
-    {% endfor %}
+  <section class="panel case-versions" aria-labelledby="case-versions-title">
+    <header class="archive-list-heading">
+      <h2 id="case-versions-title">نسخه‌های پرونده</h2>
+      <span class="muted">{{ versions|length|fa }} نسخه</span>
+    </header>
+    <ol class="version-history">
+      {% for id, date, name in versions %}
+      <li>
+        <a class="record" href="{{ url_for('report_page', run=id) }}"{% if run == id %} aria-current="page"{% endif %}>
+          <span class="record-info">
+            <strong>بررسی {{ loop.revindex|fa }}</strong>
+            <time datetime="{{ date }}">{{ date[:16]|replace('T',' ')|fa }}</time>
+          </span>
+          <span class="record-open">{% if run == id %}در حال مشاهده{% else %}باز کردن <span aria-hidden="true">←</span>{% endif %}</span>
+        </a>
+      </li>
+      {% endfor %}
+    </ol>
     {% if versions and versions[0][0] == run %}
-    <div class="version-forms">
+    <div class="version-upload">
+      <h3>افزودن نسخهٔ جدید</h3>
       <p class="muted" id="limits">سقف بستهٔ کامل · ۱۰ فایل، ۵۰ صفحه و ۲۵ مگابایت</p>
-      <form method="post" action="{{ url_for('run_review', parent=run) }}" enctype="multipart/form-data" data-review>
-        {{ file_picker('seller', 'فایل‌های کامل نسخهٔ تازهٔ فروشنده') }}
-        <button class="outline">بررسی نسخهٔ فروشنده</button>
-      </form>
-      <form method="post" action="{{ url_for('run_review', parent=run) }}" enctype="multipart/form-data" data-review>
-        {{ file_picker('amendment', 'فایل‌های اصلاحیهٔ خریدار') }}
-        <button class="outline">بررسی اصلاحیه</button>
-      </form>
+      <div class="version-forms">
+        <form method="post" action="{{ url_for('run_review', parent=run) }}" enctype="multipart/form-data" data-review>
+          {{ file_picker('seller', 'فایل‌های کامل نسخهٔ تازهٔ فروشنده') }}
+          <button class="outline">بررسی نسخهٔ فروشنده</button>
+        </form>
+        <form method="post" action="{{ url_for('run_review', parent=run) }}" enctype="multipart/form-data" data-review>
+          {{ file_picker('amendment', 'فایل‌های اصلاحیهٔ خریدار') }}
+          <button class="outline">بررسی اصلاحیه</button>
+        </form>
+      </div>
     </div>
+    {% elif versions %}
+    <p class="muted version-upload">برای افزودن فایل، <a href="{{ url_for('report_page', run=versions[0][0]) }}">آخرین نسخهٔ پرونده</a> را باز کنید.</p>
     {% endif %}
   </section>
   {{ deletion(run, true) }}

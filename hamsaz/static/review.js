@@ -39,6 +39,9 @@ for (const form of document.querySelectorAll("form[data-review]")) {
   const button = form.querySelector("button");
   const original = button.cloneNode(true);
   form.addEventListener("submit", () => {
+    const action = new URL(form.action);
+    action.searchParams.set("progress", "1");
+    form.action = action.href;
     button.disabled = true;
     button.textContent = "در حال بررسی…";
   });
@@ -64,10 +67,20 @@ if (progressPanel) {
   const percent = progressPanel.querySelector("[data-percent]");
   const steps = progressPanel.querySelectorAll("li");
   const status = progressPanel.querySelector('[role="status"]');
+  const reportUrl = new URL(window.location.href);
+  reportUrl.searchParams.delete("progress");
+  const duration = 2000;
   const start = performance.now();
   const format = new Intl.NumberFormat("fa-IR", { style: "percent" });
+  let reportReady = false;
   const timer = window.setInterval(() => {
-    const estimate = Math.floor(95 - 90 * Math.exp(-(performance.now() - start) / 6500));
+    const elapsed = performance.now() - start;
+    if (elapsed >= duration && reportReady) {
+      window.clearInterval(timer);
+      window.location.replace(reportUrl.href);
+      return;
+    }
+    const estimate = Math.min(95, Math.max(5, Math.floor(100 * elapsed / duration)));
     bar.value = estimate;
     percent.textContent = format.format(estimate / 100);
     const current = Math.floor(estimate / 25);
@@ -75,23 +88,22 @@ if (progressPanel) {
       if (index === current) step.setAttribute("aria-current", "step");
       else step.removeAttribute("aria-current");
     });
-  }, 300);
+  }, 50);
 
   async function checkReport() {
     try {
-      const result = await fetch(window.location.href, { method: "HEAD", cache: "no-store" });
+      const result = await fetch(reportUrl.href, { method: "HEAD", cache: "no-store" });
       if (result.status === 200 || result.status === 404) {
-        window.clearInterval(timer);
-        window.location.replace(window.location.href);
+        reportReady = true;
         return;
       }
       status.textContent = result.status === 202 ? "گزارش پس از آماده‌شدن باز می‌شود." : "در حال تلاش دوباره برای دریافت وضعیت…";
     } catch {
       status.textContent = "ارتباط برقرار نشد؛ وضعیت دوباره بررسی می‌شود.";
     }
-    window.setTimeout(checkReport, 1000);
+    window.setTimeout(checkReport, 500);
   }
-  window.setTimeout(checkReport, 600);
+  checkReport();
 }
 
 const archiveQuery = document.getElementById("archive-query");
